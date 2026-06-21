@@ -1,0 +1,179 @@
+## Stage CAMERA class
+class_name CAMERA_class
+extends Node2D
+
+# params
+@export var Stage_TileMap_layer:TileMapLayer
+@export var Frame_Container:Panel
+
+var x:int
+var y:int
+
+var L:int
+var T:int
+var R:int
+var B:int
+
+var cx:int
+var cy:int
+
+var center_x:int
+var center_y:int
+
+var x_offset:int
+var y_offset:int
+
+var W:int
+var H:int
+
+var hW:int
+var hH:int
+
+var pt_0:Vector2
+var pt_1:Vector2
+
+# BOUNDS
+var L_bound:int
+var T_bound:int
+var R_bound:int
+var B_bound:int
+
+# dead zone
+var L_shelf:int
+var T_shelf:int
+var R_shelf:int
+var B_shelf:int
+
+var x_Radius:int = 70
+var y_Radius:int = 30
+
+var shift:int
+
+# constructor
+func _ready() -> void:
+	var container_base_size:Vector2 = Frame_Container.custom_minimum_size
+	var container_scale:Vector2 = Vector2.ONE #Frame_Container.scale
+	W = container_base_size.x * container_scale.x
+	H = container_base_size.y * container_scale.y
+	hW = W / 2.0
+	hH = H / 2.0
+	
+	L_bound = 0.0
+	T_bound = 28.0
+	R_bound = -320.0
+	B_bound = -28.0
+	
+	#queue_redraw()
+
+func update_Dead_Zone() -> void:
+	L_shelf = position.x + hW - x_Radius
+	T_shelf = position.y + hH - y_Radius
+	R_shelf = position.x + hW + x_Radius
+	B_shelf = position.y + hH + y_Radius
+
+func start_position() -> void:
+	position.x = 0.0 - G.Player.position.x + hW
+	position.y = 0.0 - G.Player.position.y + hH
+	
+	if position.x > L_bound:
+		position.x = L_bound
+	else:
+		if position.x < R_bound:
+			position.x = R_bound
+	
+	if position.y > T_bound:
+		position.y = T_bound
+	else:
+		if position.y < B_bound:
+			position.y = B_bound
+	
+	update_Dead_Zone()
+	
+
+func update_position() -> void:
+	# 1. Вычисляем оффсет игрока от центра экрана (мировые координаты)
+	var offset_x = position.x + G.Player.position.x - hW
+	var offset_y = position.y + G.Player.position.y - hH
+
+	var moved = false
+	var new_x = position.x
+	var new_y = position.y
+
+	# 2. Обработка по оси X – вычисляем необходимую коррекцию
+	if offset_x > x_Radius:
+		var correction = offset_x - x_Radius   # на сколько пикселей игрок пересёк правую границу зоны
+		# Двигаем камеру влево (уменьшаем position.x), но не дальше левой границы R_bound
+		if position.x - correction < R_bound:
+			new_x = R_bound
+		else:
+			new_x = position.x - correction
+		moved = true
+	elif offset_x < -x_Radius:
+		var correction = -x_Radius - offset_x   # положительное число, на сколько пересёк левую границу
+		if position.x + correction > L_bound:
+			new_x = L_bound
+		else:
+			new_x = position.x + correction
+		moved = true
+
+	# 3. Обработка по оси Y
+	if offset_y > y_Radius:
+		var correction = offset_y - y_Radius
+		if position.y - correction < B_bound:
+			new_y = B_bound
+		else:
+			new_y = position.y - correction
+		moved = true
+	elif offset_y < -y_Radius:
+		var correction = -y_Radius - offset_y
+		if position.y + correction > T_bound:
+			new_y = T_bound
+		else:
+			new_y = position.y + correction
+		moved = true
+
+	# 4. Применяем изменения, если камера сдвинулась
+	if moved:
+		position.x = new_x
+		position.y = new_y
+
+		# Обновляем переменные для рисования
+		L = -position.x
+		T = -position.y
+		R = L + W
+		B = T + H
+		cx = L + hW
+		cy = T + hH
+		update_Dead_Zone()
+		#queue_redraw()
+
+#func _draw() -> void:
+	#
+	#pt_0 = Vector2(L,T)
+	#pt_1 = Vector2(R,B)
+	#draw_line(pt_0, pt_1, Color.YELLOW, 1)
+	#
+	#pt_0 = Vector2(R,T)
+	#pt_1 = Vector2(L,B)
+	#draw_line(pt_0, pt_1, Color.YELLOW, 1)
+	#
+	#pt_0 = Vector2(cx,cy)
+	#
+	#pt_1 = Vector2(cx,cy - 50)
+	#draw_line(pt_0, pt_1, Color.RED, 1)
+	#pt_1 = Vector2(cx,cy + 50)
+	#draw_line(pt_0, pt_1, Color.RED, 1)
+	#pt_1 = Vector2(cx - 50,cy)
+	#draw_line(pt_0, pt_1, Color.RED, 1)
+	#pt_1 = Vector2(cx + 50,cy)
+	#draw_line(pt_0, pt_1, Color.RED, 1)
+	#
+	#var x_pos:float = 0 - position.x + hW
+	#var y_pos:float = 0 - position.y + hH
+	#pt_0 = Vector2(x_pos - x_Radius, y_pos - y_Radius)
+	#pt_1 = Vector2(x_Radius * 2, y_Radius * 2)
+	#draw_rect(Rect2(pt_0, pt_1), Color.SKY_BLUE, false, 1)
+	
+	
+	
+	

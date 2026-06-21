@@ -1,0 +1,47 @@
+## Global script~ contains constants
+class_name G
+extends Node
+
+var link:G
+
+static var N_ONE:int = -1
+static var ZERO:int = 0
+static var ONE:int = 1
+
+static var ROUND_ZERO:int = 0.0
+static var ROUND_ONE:int = 1.0
+
+static var Columns:int = 40
+static var Rows:int = 15
+
+static var Box_W:int = 16
+static var Box_hW:int = Box_W / 2
+
+static var Player_SRC = preload("res://SCENES/player.tscn")
+static var BOT_SRC = preload("res://SCENES/bot.tscn")
+static var Object_SRC = preload("res://SCENES/object.tscn")
+
+static var EMPTY_CELL:int = G.N_ONE
+enum Tile{ WIN_LADDER, PIT, TUBE, LADDER, BRICKS, SOLID, HERO, BOT, GOLD }
+
+static var FLAGS:FLAGS_class
+static var GAME:Game_class
+
+static var CAM:CAMERA_class
+static var Player:Hero_class
+
+func _init() -> void:
+	link = self
+
+static func get_cell_value(param_index_vec:Vector2i) -> int:
+	#var atlas_coord:Vector2i = G.GAME.Stage_TILES.get_cell_atlas_coords(param_index_vec)
+	#var cell_value:int = atlas_coord.x
+	
+	var cell_value:int = GAME.GRID[param_index_vec.y][param_index_vec.x]
+	
+	return cell_value
+
+static func cell_value_to_String(param_cell_value:int) -> String:
+	if param_cell_value == G.N_ONE:
+		return "EMPTY_CELL"
+	return GAME.Tile_names[param_cell_value]

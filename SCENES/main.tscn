@@ -1,0 +1,398 @@
+[gd_scene load_steps=23 format=4 uid="uid://c1mtnjheraffw"]
+
+[ext_resource type="Script" uid="uid://bitahip8gvrjb" path="res://SCRIPTS/GAMEPLAY/game.gd" id="1_jsldp"]
+[ext_resource type="Texture2D" uid="uid://5m1r080nvmry" path="res://ASSETS/OBSTACLES/tiles.png" id="1_xh1h4"]
+[ext_resource type="Script" uid="uid://bla1etuu11728" path="res://SCRIPTS/HUD/camera.gd" id="2_ab6ae"]
+[ext_resource type="Script" uid="uid://d3ktxlksxvyrk" path="res://SCRIPTS/HUD/Controls_HUD.gd" id="3_h2jjw"]
+[ext_resource type="Texture2D" uid="uid://b0fvxlvcfao4p" path="res://ASSETS/CONTROLS/Left_pad.png" id="4_h2jjw"]
+[ext_resource type="Texture2D" uid="uid://bpqgg4vhcn8hl" path="res://ASSETS/CONTROLS/Right_pad.png" id="5_ab6ae"]
+[ext_resource type="Texture2D" uid="uid://cq80xgagw2qa2" path="res://ASSETS/CONTROLS/Up_pad.png" id="6_ceyew"]
+[ext_resource type="Texture2D" uid="uid://cmwcs7jqf3ehy" path="res://ASSETS/CONTROLS/action_pad.png" id="7_df0lc"]
+[ext_resource type="Texture2D" uid="uid://w8fu5ibst2q7" path="res://ASSETS/CONTROLS/Down_pad.png" id="7_o4jo6"]
+[ext_resource type="Script" uid="uid://kgyeap3tgpkp" path="res://SCRIPTS/HUD/fps.gd" id="10_ceyew"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ac0l5"]
+bg_color = Color(0, 0, 0, 1)
+anti_aliasing = false
+
+[sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_i3vxn"]
+resource_name = "obstacles"
+texture = ExtResource("1_xh1h4")
+separation = Vector2i(1, 1)
+5:0/0 = 0
+0:0/0 = 0
+1:0/0 = 0
+2:0/0 = 0
+3:0/0 = 0
+4:0/0 = 0
+6:0/0 = 0
+7:0/0 = 0
+8:0/0 = 0
+
+[sub_resource type="TileSet" id="TileSet_jsldp"]
+sources/0 = SubResource("TileSetAtlasSource_i3vxn")
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ceyew"]
+bg_color = Color(0.168627, 0.164706, 0.282353, 0.678431)
+
+[sub_resource type="SystemFont" id="SystemFont_ceyew"]
+generate_mipmaps = true
+multichannel_signed_distance_field = true
+
+[sub_resource type="FontVariation" id="FontVariation_o4jo6"]
+base_font = SubResource("SystemFont_ceyew")
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_l28hy"]
+bg_color = Color(0.0431373, 0.0431373, 0.0431373, 0.768627)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+expand_margin_left = 4.0
+expand_margin_top = 4.0
+expand_margin_right = 4.0
+expand_margin_bottom = 4.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_h2jjw"]
+draw_center = false
+
+[sub_resource type="SystemFont" id="SystemFont_h2jjw"]
+
+[sub_resource type="FontVariation" id="FontVariation_ab6ae"]
+base_font = SubResource("SystemFont_h2jjw")
+
+[sub_resource type="SystemFont" id="SystemFont_o4jo6"]
+generate_mipmaps = true
+
+[sub_resource type="FontVariation" id="FontVariation_l28hy"]
+base_font = SubResource("SystemFont_o4jo6")
+
+[node name="Main" type="CanvasLayer"]
+metadata/_edit_horizontal_guides_ = [648.0, 0.0]
+metadata/_edit_vertical_guides_ = [0.0, 1152.0]
+
+[node name="GAME" type="Node" parent="." node_paths=PackedStringArray("Stage_TILES", "Game_Window", "CAM_link")]
+script = ExtResource("1_jsldp")
+Stage_TILES = NodePath("../Stage_BG/Game_window/CAM/stage_tiles")
+Game_Window = NodePath("../Stage_BG/Game_window")
+CAM_link = NodePath("../Stage_BG/Game_window/CAM")
+
+[node name="Stage_BG" type="Panel" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Control" type="Control" parent="Stage_BG"]
+custom_minimum_size = Vector2(320, 240)
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -160.0
+offset_top = -120.0
+offset_right = 160.0
+offset_bottom = 120.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Game_window" type="Panel" parent="Stage_BG"]
+clip_contents = true
+custom_minimum_size = Vector2(320, 240)
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -160.0
+offset_top = -120.0
+offset_right = 160.0
+offset_bottom = 120.0
+grow_horizontal = 2
+grow_vertical = 2
+scale = Vector2(3.5, 3.5)
+pivot_offset = Vector2(160, 120)
+theme_override_styles/panel = SubResource("StyleBoxFlat_ac0l5")
+
+[node name="CAM" type="Node2D" parent="Stage_BG/Game_window" node_paths=PackedStringArray("Stage_TileMap_layer", "Frame_Container")]
+z_index = 4000
+z_as_relative = false
+script = ExtResource("2_ab6ae")
+Stage_TileMap_layer = NodePath("stage_tiles")
+Frame_Container = NodePath("..")
+
+[node name="stage_tiles" type="TileMapLayer" parent="Stage_BG/Game_window/CAM"]
+z_index = 500
+z_as_relative = false
+texture_filter = 1
+scale = Vector2(1, 1)
+tile_map_data = PackedByteArray("AAAAAAAAAAAFAAAAAAAAAAEAAAAFAAAAAAAAAAIAAAAFAAAAAAAAAAMAAAAFAAAAAAAAAAQAAAAFAAAAAAAAAAUAAAAFAAAAAAAAAAYAAAAFAAAAAAAAAAcAAAAFAAAAAAAAAAgAAAAFAAAAAAAAAAkAAAAFAAAAAAAAAAoAAAAFAAAAAAAAAAsAAAAFAAAAAAAAAAwAAAAFAAAAAAAAAA0AAAAFAAAAAAAAAA4AAAAFAAAAAAABAA4AAAAFAAAAAAATAA4AAAAFAAAAAAACAA4AAAAFAAAAAAADAA4AAAAFAAAAAAAEAA4AAAAFAAAAAAAFAA4AAAAFAAAAAAAGAA4AAAAFAAAAAAAHAA4AAAAFAAAAAAAIAA4AAAAFAAAAAAAJAA4AAAAFAAAAAAAKAA4AAAAFAAAAAAALAA4AAAAFAAAAAAAMAA4AAAAFAAAAAAANAA4AAAAFAAAAAAAOAA4AAAAFAAAAAAAPAA4AAAAFAAAAAAAQAA4AAAAFAAAAAAARAA4AAAAFAAAAAAASAA4AAAAFAAAAAAACAAsAAAAEAAAAAAADAAsAAAAEAAAAAAAEAAsAAAAEAAAAAAAGAAsAAAAEAAAAAAAHAAsAAAAEAAAAAAAIAAsAAAAEAAAAAAAJAAsAAAAEAAAAAAAKAAsAAAAEAAAAAAALAAsAAAADAAAAAAAMAAsAAAAEAAAAAAANAAsAAAAEAAAAAAAOAAsAAAAEAAAAAAAPAAsAAAAEAAAAAAAQAAsAAAAEAAAAAAARAAsAAAAEAAAAAAAPAAoAAAADAAAAAAAPAAkAAAADAAAAAAAPAAgAAAADAAAAAAAPAAcAAAADAAAAAAAOAAYAAAAEAAAAAAANAAYAAAAEAAAAAAAMAAYAAAAEAAAAAAALAAYAAAAEAAAAAAAJAAUAAAACAAAAAAAIAAUAAAACAAAAAAARAAUAAAACAAAAAAASAAUAAAACAAAAAAASAAYAAAACAAAAAAASAAcAAAACAAAAAAARAAcAAAACAAAAAAARAAkAAAADAAAAAAABAA0AAAADAAAAAAABAAwAAAADAAAAAAABAAsAAAADAAAAAAALAA0AAAADAAAAAAALAAwAAAADAAAAAAADAAoAAAADAAAAAAADAAkAAAADAAAAAAADAAgAAAADAAAAAAADAAcAAAADAAAAAAADAAYAAAADAAAAAAADAAUAAAADAAAAAAADAAQAAAADAAAAAAADAAMAAAADAAAAAAADAAIAAAADAAAAAAADAAEAAAADAAAAAAAEAAMAAAAEAAAAAAARAAoAAAAEAAAAAAACAAQAAAAIAAAAAAACAAYAAAAIAAAAAAACAAgAAAAIAAAAAAAPAA0AAAAIAAAAAAAFAA0AAAAIAAAAAAAGAAkAAAACAAAAAAAGAAcAAAACAAAAAAAKAAoAAAAEAAAAAAAFAAsAAAAEAAAAAAAFAAoAAAAEAAAAAAAIAAoAAAAEAAAAAAAJAAoAAAAEAAAAAAAMAAoAAAAEAAAAAAANAAoAAAAEAAAAAAALAAoAAAADAAAAAAAKAAkAAAAEAAAAAAALAAkAAAADAAAAAAAMAAkAAAAEAAAAAAAKAAgAAAAEAAAAAAAKAAUAAAACAAAAAAAHAAcAAAACAAAAAAAHAAoAAAADAAAAAAAQAAgAAAADAAAAAAAOAAgAAAACAAAAAAAQAAQAAAACAAAAAAAJAAkAAAADAAAAAAAJAAgAAAADAAAAAAAEAAkAAAACAAAAAAAKAAcAAAACAAAAAAANAAgAAAADAAAAAAAHAAUAAAACAAAAAAAGAAUAAAACAAAAAAAFAAUAAAACAAAAAAAEAAUAAAACAAAAAAAQAAYAAAADAAAAAAAQAAUAAAADAAAAAAAKAAYAAAAEAAAAAAAJAAYAAAAEAAAAAAAIAAYAAAAEAAAAAAALAAgAAAADAAAAAAAVAA4AAAAFAAAAAAAFAAMAAAAEAAAAAAAGAAMAAAAEAAAAAAAHAAMAAAAEAAAAAAAIAAMAAAAEAAAAAAAJAAMAAAAEAAAAAAAKAAMAAAAEAAAAAAALAAMAAAAEAAAAAAAMAAMAAAAEAAAAAAANAAMAAAAEAAAAAAAOAAMAAAAEAAAAAAAPAAMAAAAEAAAAAAAQAAMAAAAEAAAAAAARAAMAAAAEAAAAAAASAAMAAAAEAAAAAAALAAIAAAAGAAAAAAAUAA4AAAAFAAAAAAAWAA4AAAAFAAAAAAAXAA4AAAAFAAAAAAAYAA4AAAAFAAAAAAAZAA4AAAAFAAAAAAAaAA4AAAAFAAAAAAAbAA4AAAAFAAAAAAAcAA4AAAAFAAAAAAAdAA4AAAAFAAAAAAAeAA4AAAAFAAAAAAAfAA4AAAAFAAAAAAAgAA4AAAAFAAAAAAAhAA4AAAAFAAAAAAAiAA4AAAAFAAAAAAAjAA4AAAAFAAAAAAAkAA4AAAAFAAAAAAAlAA4AAAAFAAAAAAAmAA4AAAAFAAAAAAAnAA4AAAAFAAAAAAAnAA0AAAAFAAAAAAAnAAwAAAAFAAAAAAAnAAsAAAAFAAAAAAAnAAoAAAAFAAAAAAAnAAkAAAAFAAAAAAAnAAgAAAAFAAAAAAAnAAcAAAAFAAAAAAAnAAYAAAAFAAAAAAAnAAUAAAAFAAAAAAAnAAQAAAAFAAAAAAAnAAMAAAAFAAAAAAAnAAIAAAAFAAAAAAAnAAEAAAAFAAAAAAAnAAAAAAAFAAAAAAATAAgAAAAEAAAAAAAUAAgAAAADAAAAAAAVAAgAAAAEAAAAAAAWAAgAAAAEAAAAAAAXAAgAAAAEAAAAAAAYAAgAAAAEAAAAAAAZAAgAAAABAAAAAAAaAAgAAAAEAAAAAAAbAAgAAAAEAAAAAAAcAAgAAAAEAAAAAAAdAAgAAAAEAAAAAAAeAAgAAAAEAAAAAAAfAAgAAAAEAAAAAAAgAAgAAAADAAAAAAAhAAgAAAAEAAAAAAAiAAgAAAAEAAAAAAAjAAgAAAAEAAAAAAAkAAgAAAAEAAAAAAAlAAgAAAAEAAAAAAAmAAgAAAADAAAAAAAmAAkAAAADAAAAAAAmAAoAAAADAAAAAAAmAAsAAAADAAAAAAAmAAwAAAADAAAAAAAmAA0AAAADAAAAAAAdAAcAAAADAAAAAAAdAAYAAAADAAAAAAAdAAUAAAADAAAAAAAdAAQAAAADAAAAAAAdAAMAAAADAAAAAAAcAAMAAAAEAAAAAAAbAAMAAAAEAAAAAAAaAAMAAAAEAAAAAAAZAAMAAAAEAAAAAAAXAAMAAAAEAAAAAAAWAAMAAAAEAAAAAAAVAAMAAAAEAAAAAAAUAAMAAAAEAAAAAAATAAIAAAACAAAAAAAeAAIAAAACAAAAAAAfAAIAAAACAAAAAAAgAAIAAAACAAAAAAAhAAIAAAACAAAAAAAiAAIAAAACAAAAAAAjAAIAAAACAAAAAAAkAAIAAAACAAAAAAAlAAIAAAACAAAAAAAmAAIAAAACAAAAAAAlAAMAAAACAAAAAAAkAAMAAAACAAAAAAAjAAMAAAACAAAAAAAiAAMAAAACAAAAAAAhAAMAAAACAAAAAAAgAAMAAAACAAAAAAAfAAMAAAACAAAAAAAfAAQAAAACAAAAAAAgAAQAAAACAAAAAAAiAAQAAAACAAAAAAAjAAQAAAACAAAAAAAkAAQAAAACAAAAAAAmAAQAAAACAAAAAAAlAAUAAAACAAAAAAAkAAUAAAACAAAAAAAiAAUAAAACAAAAAAAhAAUAAAACAAAAAAAfAAUAAAACAAAAAAAeAAUAAAACAAAAAAAfAAYAAAACAAAAAAAgAAYAAAACAAAAAAAhAAYAAAACAAAAAAAjAAYAAAACAAAAAAAkAAYAAAACAAAAAAAlAAYAAAACAAAAAAAiAAcAAAACAAAAAAAWAAcAAAAEAAAAAAAWAAYAAAAEAAAAAAAXAAYAAAAEAAAAAAAYAAYAAAABAAAAAAAZAAYAAAAEAAAAAAAaAAYAAAAEAAAAAAAbAAYAAAAEAAAAAAAbAAcAAAAEAAAAAAAUAAoAAAAEAAAAAAAVAAoAAAAEAAAAAAAWAAoAAAAEAAAAAAAXAAoAAAAEAAAAAAAYAAoAAAAFAAAAAAAZAAoAAAAFAAAAAAAaAAoAAAAFAAAAAAAbAAoAAAAFAAAAAAAcAAoAAAAFAAAAAAAdAAoAAAAEAAAAAAAeAAoAAAAEAAAAAAAfAAoAAAAEAAAAAAAgAAoAAAAEAAAAAAAhAAoAAAAEAAAAAAAiAAoAAAAEAAAAAAAjAAoAAAAEAAAAAAAkAAoAAAADAAAAAAAgAAkAAAADAAAAAAAUAAkAAAADAAAAAAAYAAwAAAAEAAAAAAAZAAwAAAAEAAAAAAAaAAwAAAAEAAAAAAAbAAwAAAAEAAAAAAAXAA0AAAADAAAAAAAXAAwAAAADAAAAAAAcAAwAAAADAAAAAAAcAA0AAAADAAAAAAAZAA0AAAAFAAAAAAAaAA0AAAAFAAAAAAAfAAwAAAAEAAAAAAAgAAwAAAAEAAAAAAAhAAwAAAAEAAAAAAAiAAwAAAAEAAAAAAAjAAwAAAAEAAAAAAAkAAwAAAAEAAAAAAAkAA0AAAAEAAAAAAAkAAsAAAADAAAAAAAdAAsAAAACAAAAAAAeAAsAAAACAAAAAAAWAAwAAAACAAAAAAAVAAwAAAACAAAAAAAUAAwAAAACAAAAAAAYAAIAAAACAAAAAAA=")
+tile_set = SubResource("TileSet_jsldp")
+
+[node name="Debug_Window" type="Panel" parent="."]
+z_index = 4010
+z_as_relative = false
+custom_minimum_size = Vector2(272, 256)
+offset_left = 848.0
+offset_top = 24.0
+offset_right = 1120.0
+offset_bottom = 416.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_ceyew")
+
+[node name="MarginContainer" type="MarginContainer" parent="Debug_Window"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 4
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 4
+
+[node name="VBoxContainer" type="VBoxContainer" parent="Debug_Window/MarginContainer"]
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 4
+theme_override_constants/separation = 5
+
+[node name="Position_Label" type="Label" parent="Debug_Window/MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(250, 0)
+layout_mode = 2
+theme_override_fonts/font = SubResource("FontVariation_o4jo6")
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_l28hy")
+text = "x,y :"
+
+[node name="Position_Label2" type="Label" parent="Debug_Window/MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(250, 0)
+layout_mode = 2
+theme_override_fonts/font = SubResource("FontVariation_o4jo6")
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_l28hy")
+text = "x,y :"
+
+[node name="Position_Label3" type="Label" parent="Debug_Window/MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(250, 0)
+layout_mode = 2
+theme_override_fonts/font = SubResource("FontVariation_o4jo6")
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_l28hy")
+text = "x,y :"
+
+[node name="Position_Label4" type="Label" parent="Debug_Window/MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(250, 0)
+layout_mode = 2
+theme_override_fonts/font = SubResource("FontVariation_o4jo6")
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_l28hy")
+text = "x,y :"
+
+[node name="Position_Label5" type="Label" parent="Debug_Window/MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(250, 0)
+layout_mode = 2
+theme_override_fonts/font = SubResource("FontVariation_o4jo6")
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_l28hy")
+text = "x,y :"
+
+[node name="Position_Label6" type="Label" parent="Debug_Window/MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(250, 0)
+layout_mode = 2
+theme_override_fonts/font = SubResource("FontVariation_o4jo6")
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_l28hy")
+text = "x,y :"
+
+[node name="Position_Label7" type="Label" parent="Debug_Window/MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(250, 0)
+layout_mode = 2
+theme_override_fonts/font = SubResource("FontVariation_o4jo6")
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_l28hy")
+text = "x,y :"
+
+[node name="Position_Label8" type="Label" parent="Debug_Window/MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(250, 0)
+layout_mode = 2
+theme_override_fonts/font = SubResource("FontVariation_o4jo6")
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_l28hy")
+text = "x,y :"
+
+[node name="Position_Label9" type="Label" parent="Debug_Window/MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(250, 0)
+layout_mode = 2
+theme_override_fonts/font = SubResource("FontVariation_o4jo6")
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_l28hy")
+text = "x,y :"
+
+[node name="Position_Label10" type="Label" parent="Debug_Window/MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(250, 0)
+layout_mode = 2
+theme_override_fonts/font = SubResource("FontVariation_o4jo6")
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_l28hy")
+text = "x,y :"
+
+[node name="Position_Label11" type="Label" parent="Debug_Window/MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(250, 0)
+layout_mode = 2
+theme_override_fonts/font = SubResource("FontVariation_o4jo6")
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_l28hy")
+text = "x,y :"
+
+[node name="Position_Label12" type="Label" parent="Debug_Window/MarginContainer/VBoxContainer"]
+custom_minimum_size = Vector2(250, 0)
+layout_mode = 2
+theme_override_fonts/font = SubResource("FontVariation_o4jo6")
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_l28hy")
+text = "x,y :"
+
+[node name="CONTROLS" type="Panel" parent="." node_paths=PackedStringArray("Left_PAD", "Right_PAD", "Up_PAD", "Down_PAD", "Left_ACTION", "Right_ACTION", "VBOX_Container", "Debug_FLAGS")]
+z_index = 3500
+z_as_relative = false
+anchors_preset = -1
+anchor_left = 0.035
+anchor_top = 0.753
+anchor_right = 0.965
+anchor_bottom = 0.963
+offset_left = -0.32
+offset_top = 0.0559998
+offset_right = 0.319946
+offset_bottom = -0.0240479
+theme_override_styles/panel = SubResource("StyleBoxFlat_h2jjw")
+script = ExtResource("3_h2jjw")
+Left_PAD = NodePath("PAD/Left_PAD")
+Right_PAD = NodePath("PAD/Right_PAD")
+Up_PAD = NodePath("PAD/Up_PAD")
+Down_PAD = NodePath("PAD/Down_PAD")
+Left_ACTION = NodePath("ACTIONS/Left_ACTION")
+Right_ACTION = NodePath("ACTIONS/Right_ACTION")
+VBOX_Container = NodePath("../Debug_Window/MarginContainer/VBoxContainer")
+Debug_FLAGS = NodePath("../Debug_FLAGS")
+
+[node name="PAD" type="Control" parent="CONTROLS"]
+custom_minimum_size = Vector2(128, 128)
+layout_mode = 1
+anchors_preset = 4
+anchor_top = 0.5
+anchor_bottom = 0.5
+offset_top = -64.0
+offset_right = 128.0
+offset_bottom = 64.0
+grow_vertical = 2
+
+[node name="Left_PAD" type="TextureRect" parent="CONTROLS/PAD"]
+texture_filter = 1
+layout_mode = 0
+offset_top = 39.0
+offset_right = 59.0
+offset_bottom = 89.0
+texture = ExtResource("4_h2jjw")
+
+[node name="Right_PAD" type="TextureRect" parent="CONTROLS/PAD"]
+texture_filter = 1
+layout_mode = 0
+offset_left = 69.0
+offset_top = 39.0
+offset_right = 128.0
+offset_bottom = 89.0
+texture = ExtResource("5_ab6ae")
+
+[node name="Up_PAD" type="TextureRect" parent="CONTROLS/PAD"]
+texture_filter = 1
+layout_mode = 0
+offset_left = 39.0
+offset_right = 89.0
+offset_bottom = 59.0
+texture = ExtResource("6_ceyew")
+
+[node name="Down_PAD" type="TextureRect" parent="CONTROLS/PAD"]
+texture_filter = 1
+layout_mode = 0
+offset_left = 39.0
+offset_top = 69.0
+offset_right = 89.0
+offset_bottom = 128.0
+texture = ExtResource("7_o4jo6")
+
+[node name="ACTIONS" type="Control" parent="CONTROLS"]
+layout_mode = 1
+anchors_preset = 6
+anchor_left = 1.0
+anchor_top = 0.5
+anchor_right = 1.0
+anchor_bottom = 0.5
+offset_left = -154.0
+offset_top = -32.0
+offset_bottom = 32.0
+grow_horizontal = 0
+grow_vertical = 2
+
+[node name="Left_ACTION" type="TextureRect" parent="CONTROLS/ACTIONS"]
+layout_mode = 0
+offset_right = 40.0
+offset_bottom = 40.0
+texture = ExtResource("7_df0lc")
+
+[node name="Right_ACTION" type="TextureRect" parent="CONTROLS/ACTIONS"]
+layout_mode = 0
+offset_left = 90.0
+offset_right = 154.0
+offset_bottom = 64.0
+texture = ExtResource("7_df0lc")
+
+[node name="Debug_FLAGS" type="Label" parent="."]
+z_index = 4050
+z_as_relative = false
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -288.0
+offset_top = -112.0
+offset_right = 288.0
+offset_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 8
+theme_override_fonts/font = SubResource("FontVariation_ab6ae")
+theme_override_font_sizes/font_size = 22
+text = "1234567890"
+horizontal_alignment = 1
+
+[node name="FPS" type="Control" parent="." node_paths=PackedStringArray("Output_Label")]
+z_index = 4020
+z_as_relative = false
+layout_mode = 3
+anchors_preset = 0
+offset_left = 40.0
+offset_top = 32.0
+offset_right = 176.0
+offset_bottom = 104.0
+script = ExtResource("10_ceyew")
+Output_Label = NodePath("Output_Label")
+
+[node name="Output_Label" type="Label" parent="FPS"]
+layout_mode = 0
+offset_right = 40.0
+offset_bottom = 23.0
+theme_override_colors/font_color = Color(0.141348, 0.376416, 1, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 8
+theme_override_fonts/font = SubResource("FontVariation_l28hy")
+theme_override_font_sizes/font_size = 24
+text = "60.0"
