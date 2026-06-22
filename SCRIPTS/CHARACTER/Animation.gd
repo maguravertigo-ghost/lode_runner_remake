@@ -9,7 +9,7 @@ var Body_link:AnimatedSprite2D
 
 var one_shot:bool = false
 
-var frame:float = G.ROUND_ZERO:
+var frame:int = 0:
 	set(value):
 		if value != frame:
 			frame = value
@@ -18,32 +18,39 @@ var frame:float = G.ROUND_ZERO:
 	get:
 		return frame
 
-var start_frame:int = G.ROUND_ZERO
-var final_frame:int = G.ROUND_ZERO
+var start_frame:int = 0
+var final_frame:int = 0
 
-var temp_anim_speed:float = G.ROUND_ZERO
-var anim_speed:float = G.ROUND_ZERO
+var temp_anim_speed:float = 0
+var base_anim_speed:float = 0
+var anim_speed:float = 0
 
 var anim_playhead:float = 0
 
 var anim_step:float = 1.0 # const
 
+var anim_time:float = 0.0   # накопленное время в секундах
+
 # methods~
-func process() -> void:
-	# frame loop: from start to final : step = anim_speed
-	if anim_speed > G.ROUND_ZERO: # in case of - 1 frame (ed) animation~
-		anim_playhead += anim_speed # move playhead 
-		if anim_playhead > anim_step: # frame is full~ proceed~    {
-			anim_playhead = G.ROUND_ZERO - anim_speed # place playhead before frame ~?  
-			frame += anim_step # go to next frame~ 
-			if frame > final_frame: # animation ~ ends~ 
-				if one_shot:
-					anim_speed = G.ROUND_ZERO
-					frame = final_frame
-				else:
-					frame = start_frame #animation loop~ 
-		
-		
+func process(delta: float) -> void:
+	if anim_speed <= 0.0:
+		return
+	# Накопление времени
+	anim_time += delta * anim_speed   # anim_speed = кадров в секунду
+	# Сколько целых кадров прошло?
+	var frames_to_advance = floor(anim_time)
+	if frames_to_advance > 0:
+		frame += frames_to_advance
+		anim_time -= frames_to_advance   # сохраняем остаток
+		# Проверка границ
+		if frame > final_frame:
+			if one_shot:
+				frame = final_frame
+				anim_speed = 0.0
+			else:
+				# Зацикливание: остаток от разницы, чтобы не терять кадры
+				var range_len = final_frame - start_frame + 1
+				frame = start_frame + (frame - start_frame) % range_len
 
 func ADD_Anim_Layer(param_anim_name:StringName, MIN_frame:float, MAX_frame:float, base_anim_speed:float, is_one_shot:bool = false) -> void:
 	var new_Anim_Layer:Animation_Layer_class = Animation_Layer_class.new()
@@ -68,7 +75,9 @@ func switch(param_anim_name: StringName) -> void:
 		return
 	
 	var layer = Layers[param_anim_name]
-	anim_speed = layer.base_anim_speed
+	base_anim_speed = layer.base_anim_speed
+	anim_speed = base_anim_speed
+	temp_anim_speed = anim_speed # store at start
 	start_frame = layer.MIN_frame
 	final_frame = layer.MAX_frame
 	one_shot = layer.is_one_shot
@@ -80,8 +89,10 @@ func switch(param_anim_name: StringName) -> void:
 
 func pause() -> void:
 	temp_anim_speed = anim_speed
-	anim_speed = G.ROUND_ZERO
-	
-	
+	anim_speed = 0
+
+func resume() -> void:
+	anim_speed = base_anim_speed # temp_anim_speed
+
 	
 	

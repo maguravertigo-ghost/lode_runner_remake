@@ -1,103 +1,384 @@
-## Base class for all of Characters
+## Base class for all characters
 class_name Character_class
 extends Node2D
 
-# params~
-@export var Body:AnimatedSprite2D
+# ------------------------------------------------
+# Экспортируемые параметры
+# ------------------------------------------------
+@export var Body: AnimatedSprite2D
+@export var move_speed: int = 2		  # пикселей за шаг
+@export var step_delay: float = 0.02	 # секунд между шагами
+@export var stop_delay: float = 0.15	 # задержка перед IDLE
 
-var EMPTY_CELL:int = G.N_ONE
+var movement_delay:int = 2
+var walk_to_idle_delay_MAX:int = 30
+var walk_to_idle_delay:int = walk_to_idle_delay_MAX
+var tube_jump_delay_MAX:int = 6
+var tube_jump_delay:int = 0
 
-var undefined:int = G.N_ONE
+# ------------------------------------------------
+# Константы состояний
+# ------------------------------------------------
+enum States { NONE, IDLE, WALK_FLOOR, WALK_LADDER, WALK_TUBE, FALLING, SHOOT, DIE, WINNER }
+const STATE_IDLE		 = 1
+const STATE_WALK_FLOOR   = 2
+const STATE_WALK_LADDER  = 3
+const STATE_WALK_TUBE	= 4
+const STATE_FALLING	  = 5
+const STATE_SHOOT		= 6
+const STATE_DIE		  = 7
+const STATE_WINNER	   = 8
 
-enum States{ NONE, IDLE, WALK_FLOOR, WALK_LADDER, WALK_TUBE, FALLING, SHOOT, DIE, WINNER }
+# animation names~
+var _idle:StringName = &"idle"
+var _walk_floor:StringName = &"walk_floor"
+var _walk_ladder:StringName = &"walk_ladder"
+var _walk_tube:StringName = &"walk_tube"
+var _falling:StringName = &"falling"
+var _shoot:StringName = &"shoot"
+var _die:StringName = &"die"
+var _winner:StringName = &"winner"
 
-var idle:int = 1
-var walk_floor:int = 2
-var walk_ladder:int = 3
-var walk_tube:int = 4
-var falling:int = 5
-var shoot:int = 6
-var die:int = 7
-var winner:int = 8
+# ------------------------------------------------
+# Переменные состояния
+# ------------------------------------------------
+var state: int = STATE_IDLE
+var current_cell: int = G.EMPTY_CELL
+var current_cell_value: String = ""
 
-var state:int
+var x: int = 0
+var y: int = 0
+var x_offset: int = 0
+var y_offset: int = 0
+var xi: int = -1
+var yi: int = -1
 
-# cell data~
-var current_cell_value:String
+var x_dir: int = 0
+var y_dir: int = 0
+var face_dir: int = 1
+var at_center: bool = true
 
-var current_cell:int
+var step_timer: float = 0.0
+var stop_timer: float = 0.0
 
-# coordinate space~
-var x:int
-var y:int
+var ANIM: Animation_class
 
-var x_offset:int = G.ZERO
-var y_offset:int = G.ZERO
-
-var xi:int = G.N_ONE
-var yi:int = G.N_ONE
-
-# flags and face DIR~
-var x_DIR:int = 0
-var y_DIR:int = 0
-
-var face_DIR:int = G.N_ONE
-
-# check flags~
-var is_moving_X:bool = false
-var is_moving_Y:bool = false
-var moving_summ_X:int = G.ZERO
-var moving_summ_Y:int = G.ZERO
-
-var can_walk_floor:bool = false
-var can_walk_ladder:bool = false
-var can_walk_tube:bool = false
-
-var at_center_of_cell:bool = false
-
-# animation
-var ANIM:Animation_class
-
-# constructor~
+# ------------------------------------------------
+# Конструктор и инициализация
+# ------------------------------------------------
 func _init() -> void:
 	ANIM = Animation_class.new()
 
-# methods~
-static func set_x_and_y_position(pram_Character:Character_class, pram_new_x:int, pram_new_y:int) -> void:
-	pram_Character.x = pram_new_x
-	pram_Character.y = pram_new_y
-	var x_pos:int = int(pram_new_x) - G.Box_hW
-	var y_pos:int = int(pram_new_y) - G.Box_hW
-	pram_Character.xi = x_pos / G.Box_W
-	pram_Character.yi = y_pos / G.Box_W
-	
-	pram_Character.current_cell = G.GAME.GRID[pram_Character.yi][pram_Character.xi]
-	pram_Character.current_cell_value = G.cell_value_to_String(pram_Character.current_cell)
+func setup(start_x: int, start_y: int, start_xi: int, start_yi: int) -> void:
+	x = start_x
+	y = start_y
+	xi = start_xi
+	yi = start_yi
+	x_offset = 0
+	y_offset = 0
+	position.x = x
+	position.y = y
+	face_dir = -1
+	Body.scale.x = 1
+	update_cell_info()
+	enter_state(STATE_IDLE)
+	stop_timer = 0.0
 
-static func change_face_DIR(pram_Character:Character_class, param_x_DIR:int) -> void: # face_DIR
-	if pram_Character.face_DIR == param_x_DIR: return
+# ------------------------------------------------
+# Вспомогательные функции
+# ------------------------------------------------
+func update_cell_info() -> void:
+	current_cell = G.GAME.GRID[yi][xi]
+	current_cell_value = G.cell_value_to_String(current_cell)
+
+func is_solid_cell(cell_xi: int, cell_yi: int) -> bool:
+	var cell_val = G.GAME.GRID[cell_yi][cell_xi]
+	return cell_val > G.Tile.LADDER   # BRICKS (4), SOLID (5) — твёрдые
+
+# ------------------------------------------------
+# Управление состояниями и анимациями
+# ------------------------------------------------
+func enter_state(new_state: int) -> void:
+	state = new_state
+	if ANIM.Body_link != null:
+		match state:
+			STATE_IDLE:
+				ANIM.switch(_idle)
+			STATE_WALK_FLOOR:
+				ANIM.switch(_walk_floor)
+			STATE_WALK_LADDER:
+				ANIM.switch(_walk_ladder)
+			STATE_WALK_TUBE:
+				ANIM.switch(_walk_tube)
+				tube_jump_delay = tube_jump_delay_MAX
+			STATE_FALLING:
+				ANIM.switch(_falling)
+			STATE_SHOOT:
+				ANIM.switch(_shoot)
+			STATE_DIE:
+				ANIM.switch(_die)
+			STATE_WINNER:
+				ANIM.switch(_winner)
+			_:
+				ANIM.switch(_idle)
+	stop_timer = 0.0
+
+# ------------------------------------------------
+# Основной метод движения
+# ------------------------------------------------
+
+func move(delta: float) -> void:
+	if ANIM and ANIM.Body_link:
+		ANIM.process(delta)
 	
-	pram_Character.face_DIR = param_x_DIR
-	if param_x_DIR > G.ZERO:
-		pram_Character.Body.scale.x = G.N_ONE
+	if tube_jump_delay > 0:
+		tube_jump_delay -= 1
+	
+	if movement_delay > 0:
+		movement_delay -= 1
+		return
 	else:
-		pram_Character.Body.scale.x = G.ONE
-
-static func get_str_state(pram_Character:Character_class) -> String:
-	var state_str:String = G.GAME.State_names[pram_Character.state]
+		movement_delay = 1
 	
-	return state_str
-
-static func update_current_cell(pram_Character:Character_class) -> void:
-	pram_Character.current_cell = G.GAME.GRID[pram_Character.yi][pram_Character.xi]
-	pram_Character.current_cell_value = G.cell_value_to_String(pram_Character.current_cell)
-
-static func check_for_falling(pram_Character:Character_class) -> void:
-	if pram_Character.current_cell == G.EMPTY_CELL:
-		# check if falling~
-		var underfeet_cell:int = G.GAME.GRID[pram_Character.yi + G.ONE][pram_Character.xi]
-		if underfeet_cell < G.Tile.LADDER:
-			# start falling~
-			pram_Character.state = pram_Character.falling
-			pram_Character.Body.play("falling")
+	if state == STATE_FALLING:
+		process_falling(delta)
+		return
+	
+	var is_moving:bool = false
+	if y_dir != 0:
+		if y_offset == 0:
+			if is_solid_cell(xi, yi + y_dir):
+				y_dir = 0
+				if ANIM.anim_speed != 0:
+					ANIM.pause()
+			else:
+				if y_dir < 0:
+					if current_cell != G.Tile.LADDER:
+						y_dir = 0
+						if ANIM.anim_speed != 0:
+							ANIM.pause()
+	else:
+		# stop animation - key - isn't pressed~
+		if ANIM.anim_speed > 0:
+			ANIM.pause()
+	
+	var move_vertically:bool = false
+	if y_dir != 0:
+		if y_dir > 0:
+			# moving - DOWN~
+			if state == STATE_WALK_TUBE:
+				if current_cell == G.Tile.TUBE:
+					if tube_jump_delay == 0:
+						# check cell below~
+						var below_cell:int = G.GAME.GRID[yi + 1][xi]
+						if below_cell < G.Tile.LADDER: # LADDER (3), BRICKS (4), SOLID (5) — опора
+							# can jump down~
+							enter_state(STATE_FALLING)
+							return
 			
+			if state == STATE_WALK_LADDER:
+				y_offset += y_dir * move_speed
+				if y_offset > 8:
+					# enter next cell~
+					yi += y_dir
+					y += G.Box_W * y_dir
+					y_offset = -6
+					update_cell_info()
+				else:
+					if y_offset == 0:
+						if current_cell < G.Tile.LADDER:
+							if current_cell == G.Tile.TUBE:
+								# grab tube~
+								enter_state(STATE_WALK_TUBE)
+								ANIM.pause()
+								return
+							else:
+								enter_state(STATE_FALLING)
+								return
+				
+				move_vertically = true
+			else:
+				# ladder movement~ start~ move down~
+				if current_cell < G.Tile.BRICKS: # Empty / Tube / Ladder
+					var below_cell:int = G.GAME.GRID[yi + 1][xi]
+					var can_change_state:bool = false
+					
+					if current_cell == G.Tile.LADDER:
+						can_change_state = true
+					
+					if current_cell == G.EMPTY_CELL:
+						if below_cell == G.Tile.LADDER:
+							can_change_state = true
+					
+					if current_cell == G.Tile.TUBE:
+						if below_cell == G.Tile.LADDER:
+							can_change_state = true
+					
+					if can_change_state: # LADDER (3), BRICKS (4), SOLID (5) — опора
+						enter_state(STATE_WALK_LADDER)
+						return
+			
+		else: # y_dir < 0
+			
+			if state == STATE_WALK_LADDER:
+				y_offset += y_dir * move_speed
+				if y_offset < -6:
+					# enter next cell~
+					yi += y_dir
+					y += G.Box_W * y_dir
+					y_offset = 8
+					update_cell_info()
+				else:
+					if y_offset == 0:
+						if current_cell < G.Tile.LADDER:
+							if current_cell == G.Tile.TUBE:
+								# grab tube~
+								enter_state(STATE_WALK_TUBE)
+								ANIM.pause()
+								return
+							else:
+								ANIM.pause()
+								return
+				move_vertically = true
+			else:
+				# ladder movement~ start~ move up~
+				if current_cell < G.Tile.BRICKS: # Empty / Tube / Ladder
+					enter_state(STATE_WALK_LADDER)
+					return
+	
+	if move_vertically:
+		if x_offset == 0:
+			pass
+		else: # align by x-axis~
+			if x_offset > 0:
+				x_offset -= move_speed
+			else:
+				x_offset += move_speed
+		
+		if state == STATE_WALK_LADDER:
+			ANIM.resume()
+		
+		position.x = x + x_offset
+		position.y = y + y_offset
+		
+		return
+	
+	
+	if x_dir != 0:
+		if x_offset == 0:
+			if is_solid_cell(xi + x_dir, yi):
+				x_dir = 0
+				if ANIM.anim_speed != 0:
+					ANIM.pause()
+	else:
+		# stop animation - key - isn't pressed~
+		if state == STATE_IDLE:
+			pass
+		else:
+			if ANIM.anim_speed > 0:
+				ANIM.pause()
+				if state == STATE_WALK_FLOOR:
+					walk_to_idle_delay = 0 
+					prints("~ INN ~ ~")
+			else:
+				if state == STATE_WALK_FLOOR:
+					if walk_to_idle_delay < walk_to_idle_delay_MAX:
+						walk_to_idle_delay += 1
+					else:
+						enter_state(STATE_IDLE) # enter the state after delay~
+	
+	if x_dir != 0:
+		x_offset += x_dir * move_speed
+		is_moving = true
+		
+		if y_offset == 0:
+			pass
+		else: # align by y-axis~
+			if y_offset > 0:
+				y_offset -= move_speed
+			else:
+				y_offset += move_speed
+		
+		var cross_cell_border:bool = false
+		if x_dir > 0:
+			if x_offset > 8:
+				x_offset = -6
+				cross_cell_border = true
+		else:
+			if x_offset < -8:
+				x_offset = 6
+				cross_cell_border = true
+		
+		if cross_cell_border:
+			xi += x_dir
+			x += G.Box_W * x_dir
+			update_cell_info()
+		
+			# start falling~
+			var can_fall:bool = false
+			if current_cell > G.Tile.PIT:
+				can_fall = false
+			else:
+				var below_cell:int = G.GAME.GRID[yi + 1][xi]
+				if below_cell < G.Tile.LADDER:
+					can_fall = true
+			
+			if can_fall:
+				y_offset += move_speed # ?? 2 or 1 ???
+				enter_state(STATE_FALLING) # enter if not in the state~
+			else:
+				if current_cell == G.Tile.TUBE:
+					# grab tube~
+					if state != STATE_WALK_TUBE:
+						enter_state(STATE_WALK_TUBE) # enter if not in the state~
+				else:
+					# walk floor
+					if state != STATE_WALK_FLOOR:
+						enter_state(STATE_WALK_FLOOR) # enter if not in the state~
+	
+	if is_moving:
+		if state == STATE_IDLE or state == STATE_WALK_LADDER:
+			enter_state(STATE_WALK_FLOOR) # enter if not in the state~
+		else:
+			ANIM.resume() # play animation if - in the state~
+	
+	position.x = x + x_offset
+	position.y = y + y_offset
+
+# ------------------------------------------------
+# Обработка падения
+# ------------------------------------------------
+func process_falling(delta: float) -> void:
+	var fall_speed = 2
+	y_offset += fall_speed
+
+	if x_offset == 0:
+		pass
+	else:
+		if x_offset > 0:
+			x_offset -= move_speed
+		else:
+			x_offset += move_speed
+
+	if y_offset == G.Box_W:
+		yi += 1
+		y += G.Box_W
+		y_offset = 0
+		update_cell_info()
+		
+		if current_cell == G.Tile.TUBE:
+			enter_state(STATE_WALK_TUBE)
+			if x_dir == 0:
+				ANIM.pause()
+		else:
+			var below_cell:int = G.GAME.GRID[yi + 1][xi]
+			if below_cell > G.Tile.TUBE: # LADDER (3), BRICKS (4), SOLID (5) — опора
+				if x_dir == 0:
+					enter_state(STATE_IDLE)
+				else:
+					enter_state(STATE_WALK_FLOOR)
+			else:
+				pass # continue - falling~
+
+	position.x = x + x_offset
+	position.y = y + y_offset

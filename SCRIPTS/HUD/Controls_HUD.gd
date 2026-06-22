@@ -13,6 +13,7 @@ extends Panel
 @export var VBOX_Container:VBoxContainer
 
 var All_Buttons_ARR:Array[TextureRect] = []
+var All_States_ARR:Array = []
 
 var MIN:float = 0.55
 var MAX:float = 1.0
@@ -29,6 +30,7 @@ func _ready() -> void:
 	All_Buttons_ARR.push_back(Right_ACTION)
 	
 	G.FLAGS = FLAGS_class.new()
+	All_States_ARR = Character_class.States.keys()
 	
 	Hide_ALL_Buttons()
 
@@ -80,11 +82,11 @@ func _process(_delta: float) -> void:
 	VBOX_Container.get_child(4).text = "xi: " + str(G.Player.xi)
 	VBOX_Container.get_child(5).text = "yi: " + str(G.Player.yi)
 	VBOX_Container.get_child(6).text = "cell: " + str(G.Player.current_cell_value)
-	VBOX_Container.get_child(7).text = "state: " + Character_class.get_str_state(G.Player)
+	VBOX_Container.get_child(7).text = "state: " + All_States_ARR[G.Player.state]
 	VBOX_Container.get_child(8).text = "anim: " + G.Player.Body.animation
 	VBOX_Container.get_child(9).text = "frame: " + str(G.Player.Body.frame)
-	#VBOX_Container.get_child(10).text = "state: " + Character_class.get_str_state(G.Player)
-	#VBOX_Container.get_child(11).text = "state: " + Character_class.get_str_state(G.Player)
+	VBOX_Container.get_child(10).text = "anim speed: " + str(G.Player.ANIM.anim_speed)
+	VBOX_Container.get_child(11).text = "delay w/t/i: " + str(G.Player.walk_to_idle_delay)
 	
 	#Debug_FLAGS.text = "[ x: " + str(G.Player.x)+" / y: " + str(G.Player.y)
 	#Debug_FLAGS.text += " / x_offset: " + str(G.Player.x_offset) + " / y_offset: " + str(G.Player.y_offset)

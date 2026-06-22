@@ -2,6 +2,7 @@
 class_name Bot_class
 extends Character_class
 
+var undefined:int = -1
 
 # params~
 var glod_pocket:int = G.ZERO

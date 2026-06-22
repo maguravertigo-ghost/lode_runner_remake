@@ -44,8 +44,8 @@ var T_shelf:int
 var R_shelf:int
 var B_shelf:int
 
-var x_Radius:int = 70
-var y_Radius:int = 30
+var x_Radius:int = 30
+var y_Radius:int = 10
 
 var shift:int
 
@@ -146,7 +146,7 @@ func update_position() -> void:
 		cy = T + hH
 		update_Dead_Zone()
 		#queue_redraw()
-
+#
 #func _draw() -> void:
 	#
 	#pt_0 = Vector2(L,T)

@@ -106,7 +106,8 @@ func create_Player_Character(param_Index_vec:Vector2i) -> void:
 	Player_link = G.Player_SRC.instantiate()
 	Player_link.position = get_position_from_GRID_indexes(param_Index_vec)
 	
-	Character_class.set_x_and_y_position(Player_link, Player_link.position.x, Player_link.position.y)
+	Player_link.setup(Player_link.position.x, Player_link.position.y, param_Index_vec.x, param_Index_vec.y)
+	#Character_class.set_x_and_y_position(Player_link, Player_link.position.x, Player_link.position.y)
 	#Player_link.Body.play("walk_floor")
 	G.CAM.add_child(Player_link)
 	
