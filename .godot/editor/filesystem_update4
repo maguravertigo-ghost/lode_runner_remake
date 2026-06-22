@@ -8,3 +8,5 @@ res://SCRIPTS/CHARACTER/Animation.gd
 res://SCRIPTS/HUD/Controls_HUD.gd
 res://SCRIPTS/CHARACTER/Hero.gd
 res://SCRIPTS/HUD/camera.gd
+res://SCRIPTS/CHARACTER/object.gd
+res://SCRIPTS/GAMEPLAY/game.gd

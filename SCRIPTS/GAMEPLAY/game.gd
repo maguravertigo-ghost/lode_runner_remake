@@ -13,6 +13,7 @@ var LIVES:int = 99
 var SCORE:int = G.ZERO
 
 var GRID:Array[PackedInt32Array] = []
+var GOLD_GRID:Array[PackedInt32Array] = []
 
 var Tile_names:Array
 var State_names:Array
@@ -69,10 +70,12 @@ func Init_Stage() -> void:
 			G.Tile.BOT:
 				create_BOT_Character(CELL_Index_vec)
 			G.Tile.GOLD:
+				GRID[CELL_Index_vec.y][CELL_Index_vec.x] = -1
 				var Gold_object:Object_class = create_Object(CELL_Index_vec)
 				Gold_object.Body.play("gold")
-				GOLD_ARR.push_back(CELL_Index_vec)
-				GRID[CELL_Index_vec.y][CELL_Index_vec.x] = -1
+				GOLD_ARR.push_back(Gold_object)
+				
+				GOLD_GRID[CELL_Index_vec.y][CELL_Index_vec.x] = 6
 			G.Tile.LADDER:
 				var Ladder_object:Object_class = create_Object(CELL_Index_vec)
 				Ladder_object.Body.play("ladder")
@@ -92,7 +95,19 @@ func clear_GRID() -> void:
 		#prints("line_ARR : ", line_ARR)
 		GRID[yi] = line_ARR
 	
-	#prints("clear_GRID() : ", GRID)
+	# gold grid~
+	GOLD_GRID.clear()
+	
+	GOLD_GRID.resize(G.Rows)
+	
+	for yi:int in G.Rows:
+		var line_ARR:PackedInt32Array = PackedInt32Array()
+		line_ARR.resize(G.Columns)
+		line_ARR.fill(G.N_ONE)
+		#prints("line_ARR : ", line_ARR)
+		GOLD_GRID[yi] = line_ARR
+	
+	prints("clear_GRID( GOLD_GRID ) : ", GOLD_GRID)
 
 func get_position_from_GRID_indexes(param_Index_vec:Vector2i) -> Vector2i:
 	var x_pos:int = param_Index_vec.x * G.Box_W + G.Box_hW

@@ -12,7 +12,7 @@ extends Node2D
 
 var movement_delay:int = 2
 var walk_to_idle_delay_MAX:int = 30
-var walk_to_idle_delay:int = walk_to_idle_delay_MAX
+var walk_to_idle_delay:int = 0 # walk_to_idle_delay_MAX
 var tube_jump_delay_MAX:int = 6
 var tube_jump_delay:int = 0
 
@@ -219,7 +219,6 @@ func move(delta: float) -> void:
 						return
 			
 		else: # y_dir < 0
-			
 			if state == STATE_WALK_LADDER:
 				y_offset += y_dir * move_speed
 				if y_offset < -6:
@@ -272,19 +271,20 @@ func move(delta: float) -> void:
 					ANIM.pause()
 	else:
 		# stop animation - key - isn't pressed~
+		
 		if state == STATE_IDLE:
 			pass
 		else:
 			if ANIM.anim_speed > 0:
 				ANIM.pause()
 				if state == STATE_WALK_FLOOR:
-					walk_to_idle_delay = 0 
-					prints("~ INN ~ ~")
+					walk_to_idle_delay = 0
 			else:
 				if state == STATE_WALK_FLOOR:
 					if walk_to_idle_delay < walk_to_idle_delay_MAX:
 						walk_to_idle_delay += 1
 					else:
+						walk_to_idle_delay = 0 
 						enter_state(STATE_IDLE) # enter the state after delay~
 	
 	if x_dir != 0:
