@@ -1,8 +1,9 @@
-[gd_scene load_steps=23 format=4 uid="uid://c1mtnjheraffw"]
+[gd_scene load_steps=24 format=4 uid="uid://c1mtnjheraffw"]
 
 [ext_resource type="Script" uid="uid://bitahip8gvrjb" path="res://SCRIPTS/GAMEPLAY/game.gd" id="1_jsldp"]
 [ext_resource type="Texture2D" uid="uid://5m1r080nvmry" path="res://ASSETS/OBSTACLES/tiles.png" id="1_xh1h4"]
 [ext_resource type="Script" uid="uid://bla1etuu11728" path="res://SCRIPTS/HUD/camera.gd" id="2_ab6ae"]
+[ext_resource type="Script" uid="uid://j1v3jaamopd5" path="res://SCRIPTS/HUD/PixelFont.gd" id="2_l28hy"]
 [ext_resource type="Script" uid="uid://d3ktxlksxvyrk" path="res://SCRIPTS/HUD/Controls_HUD.gd" id="3_h2jjw"]
 [ext_resource type="Texture2D" uid="uid://b0fvxlvcfao4p" path="res://ASSETS/CONTROLS/Left_pad.png" id="4_h2jjw"]
 [ext_resource type="Texture2D" uid="uid://bpqgg4vhcn8hl" path="res://ASSETS/CONTROLS/Right_pad.png" id="5_ab6ae"]
@@ -71,11 +72,12 @@ base_font = SubResource("SystemFont_o4jo6")
 metadata/_edit_horizontal_guides_ = [648.0, 0.0]
 metadata/_edit_vertical_guides_ = [0.0, 1152.0]
 
-[node name="GAME" type="Node" parent="." node_paths=PackedStringArray("Stage_TILES", "Game_Window", "CAM_link")]
+[node name="GAME" type="Node" parent="." node_paths=PackedStringArray("Stage_TILES", "Game_Window", "CAM_link", "pixel_font")]
 script = ExtResource("1_jsldp")
 Stage_TILES = NodePath("../Stage_BG/Game_window/CAM/stage_tiles")
 Game_Window = NodePath("../Stage_BG/Game_window")
 CAM_link = NodePath("../Stage_BG/Game_window/CAM")
+pixel_font = NodePath("../Stage_BG/Top_HUD_string/Game_HUD")
 
 [node name="Stage_BG" type="Panel" parent="."]
 anchors_preset = 15
@@ -84,20 +86,32 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Control" type="Control" parent="Stage_BG"]
-custom_minimum_size = Vector2(320, 240)
+[node name="Top_HUD_string" type="Control" parent="Stage_BG"]
+z_index = 3990
+z_as_relative = false
+custom_minimum_size = Vector2(832, 32)
 layout_mode = 1
-anchors_preset = 8
+anchors_preset = 5
 anchor_left = 0.5
-anchor_top = 0.5
 anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -160.0
-offset_top = -120.0
-offset_right = 160.0
-offset_bottom = 120.0
+offset_left = -416.0
+offset_top = 24.0
+offset_right = 416.0
+offset_bottom = 56.0
+grow_horizontal = 2
+
+[node name="Game_HUD" type="Control" parent="Stage_BG/Top_HUD_string"]
+texture_filter = 1
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+script = ExtResource("2_l28hy")
+char_size = Vector2(10, 10)
+spacing = -1
+scale_factor = 3.0
 
 [node name="Game_window" type="Panel" parent="Stage_BG"]
 clip_contents = true
@@ -351,6 +365,7 @@ offset_bottom = 64.0
 texture = ExtResource("7_df0lc")
 
 [node name="Debug_FLAGS" type="Label" parent="."]
+visible = false
 z_index = 4050
 z_as_relative = false
 anchors_preset = 7

@@ -1,11 +1,11 @@
+Control
+Node
+Panel
 AnimatedSprite2D
 MarginContainer
 VBoxContainer
 Label
-Panel
-Control
 Node2D
-Node
 TextureRect
 TileMapLayer
 CanvasLayer

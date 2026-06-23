@@ -21,6 +21,8 @@ static var Player_SRC = preload("res://SCENES/player.tscn")
 static var BOT_SRC = preload("res://SCENES/bot.tscn")
 static var Object_SRC = preload("res://SCENES/object.tscn")
 
+static var Nes_FONT_SRC = preload("res://FONT/pixel_scaled_image.png")
+
 static var EMPTY_CELL:int = G.N_ONE
 enum Tile{ WIN_LADDER, PIT, TUBE, LADDER, BRICKS, SOLID, HERO, BOT, GOLD }
 
