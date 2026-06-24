@@ -2,6 +2,7 @@ class_name Hero_class
 extends Character_class
 
 
+var playable:bool = true
 var GOLD_collected:int = 0
 
 # ------------------------------------------------
@@ -33,7 +34,32 @@ func _process(delta: float) -> void:
 		if x_dir != 0:
 			face_dir = x_dir
 			Body.scale.x = -face_dir   # зеркалируем спрайт
-
+	
+	if state == STATE_SHOOT:
+		# operate in shoot state~
+		if x_offset == 0:
+			pass
+		else:
+			if x_offset > 0:
+				x_offset -= move_speed
+			else:
+				x_offset += move_speed
+	else:
+		if state == STATE_WALK_TUBE:
+			pass
+		else:
+			var shoot_dir:int = G.FLAGS.ACTION_LEFT + G.FLAGS.ACTION_RIGHT
+			if shoot_dir == 0:
+				pass
+			else:
+				var check_shoot_index_vec:Vector2i = Vector2i(xi + shoot_dir, yi + 1)
+				var shoot_target_cell:int = G.GAME.GRID[check_shoot_index_vec.y][check_shoot_index_vec.x]
+				if shoot_target_cell == G.Tile.BRICKS:
+					# there is a brick tile~ check if it's available to be shot
+					prints("shoot")
+				
+				#if state == STATE_IDLE or state == STATE_IDLE
+	
 	# Вызываем базовый метод движения
 	move(delta)
 

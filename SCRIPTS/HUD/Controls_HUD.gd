@@ -33,8 +33,21 @@ func _ready() -> void:
 	All_States_ARR = Character_class.States.keys()
 	
 	Hide_ALL_Buttons()
+	
+	G.GAME.Debug_Window.visible = false # start value- hide window~
 
 func _process(_delta: float) -> void:
+	# debug window~
+	if Input.is_action_just_released("debug_hero"):
+		G.GAME.Debug_Window.visible = !G.GAME.Debug_Window.visible
+	# debug Gold~
+	if Input.is_action_just_released("debug_gold"):
+		var new_Gold_pos_index:Vector2i = Vector2i.ZERO
+		new_Gold_pos_index.x = G.Player.xi
+		new_Gold_pos_index.y = G.Player.yi - 1
+		
+		G.GAME.GOLD_create(new_Gold_pos_index)
+	
 	# show~
 	if Input.is_action_just_pressed("left"):
 		Left_PAD.self_modulate.a = MAX
@@ -50,7 +63,7 @@ func _process(_delta: float) -> void:
 		G.FLAGS.DOWN = +1
 	if Input.is_action_just_pressed("shoot_left"):
 		Left_ACTION.self_modulate.a = MAX
-		G.FLAGS.ACTION_LEFT = +1
+		G.FLAGS.ACTION_LEFT = -1
 	if Input.is_action_just_pressed("shoot_right"):
 		Right_ACTION.self_modulate.a = MAX
 		G.FLAGS.ACTION_RIGHT = +1

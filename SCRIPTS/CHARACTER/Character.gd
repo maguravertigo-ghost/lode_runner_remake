@@ -90,6 +90,7 @@ func setup(start_x: int, start_y: int, start_xi: int, start_yi: int) -> void:
 func update_cell_info() -> void:
 	current_cell = G.GAME.GRID[yi][xi]
 	current_cell_value = G.cell_value_to_String(current_cell)
+	G.GAME.GOLD_get(self, Vector2i(xi, yi))
 
 func is_solid_cell(cell_xi: int, cell_yi: int) -> bool:
 	var cell_val = G.GAME.GRID[cell_yi][cell_xi]

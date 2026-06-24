@@ -1,4 +1,4 @@
-[gd_scene load_steps=42 format=3 uid="uid://d0hknkav8dipu"]
+[gd_scene load_steps=47 format=3 uid="uid://d0hknkav8dipu"]
 
 [ext_resource type="Texture2D" uid="uid://cjiq8l5lk6s21" path="res://ASSETS/OBSTACLES/objects.png" id="1_ckh1r"]
 [ext_resource type="Script" uid="uid://b054y2nm1a0a8" path="res://SCRIPTS/CHARACTER/object.gd" id="1_y3slw"]
@@ -80,17 +80,21 @@ region = Rect2(51, 0, 17, 17)
 atlas = ExtResource("3_sxysm")
 region = Rect2(68, 0, 17, 17)
 
-[sub_resource type="AtlasTexture" id="AtlasTexture_84fi8"]
+[sub_resource type="AtlasTexture" id="AtlasTexture_sxysm"]
 atlas = ExtResource("1_ckh1r")
-region = Rect2(0, 102, 16, 16)
+region = Rect2(0, 102, 17, 17)
 
-[sub_resource type="AtlasTexture" id="AtlasTexture_eha84"]
+[sub_resource type="AtlasTexture" id="AtlasTexture_st0g6"]
 atlas = ExtResource("1_ckh1r")
-region = Rect2(17, 102, 16, 16)
+region = Rect2(17, 102, 17, 17)
 
-[sub_resource type="AtlasTexture" id="AtlasTexture_0tshv"]
+[sub_resource type="AtlasTexture" id="AtlasTexture_ws8oq"]
 atlas = ExtResource("1_ckh1r")
-region = Rect2(34, 102, 16, 16)
+region = Rect2(34, 102, 17, 17)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_wdmdc"]
+atlas = ExtResource("1_ckh1r")
+region = Rect2(51, 102, 17, 17)
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_jsx3m"]
 atlas = ExtResource("1_ckh1r")
@@ -151,6 +155,22 @@ region = Rect2(51, 85, 16, 16)
 [sub_resource type="AtlasTexture" id="AtlasTexture_oi4hh"]
 atlas = ExtResource("1_ckh1r")
 region = Rect2(68, 85, 16, 16)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_278eh"]
+atlas = ExtResource("1_ckh1r")
+region = Rect2(0, 119, 17, 17)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_e67qw"]
+atlas = ExtResource("1_ckh1r")
+region = Rect2(17, 119, 17, 17)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_7vcnn"]
+atlas = ExtResource("1_ckh1r")
+region = Rect2(34, 119, 17, 17)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_6cioe"]
+atlas = ExtResource("1_ckh1r")
+region = Rect2(51, 119, 17, 17)
 
 [sub_resource type="SpriteFrames" id="SpriteFrames_2hlpp"]
 animations = [{
@@ -236,13 +256,16 @@ animations = [{
 }, {
 "frames": [{
 "duration": 1.0,
-"texture": SubResource("AtlasTexture_84fi8")
+"texture": SubResource("AtlasTexture_sxysm")
 }, {
 "duration": 1.0,
-"texture": SubResource("AtlasTexture_eha84")
+"texture": SubResource("AtlasTexture_st0g6")
 }, {
 "duration": 1.0,
-"texture": SubResource("AtlasTexture_0tshv")
+"texture": SubResource("AtlasTexture_ws8oq")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_wdmdc")
 }],
 "loop": true,
 "name": &"ladder",
@@ -307,6 +330,23 @@ animations = [{
 "loop": false,
 "name": &"particles_C",
 "speed": 15.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_278eh")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_e67qw")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_7vcnn")
+}, {
+"duration": 1.0,
+"texture": SubResource("AtlasTexture_6cioe")
+}],
+"loop": true,
+"name": &"win_ladder",
+"speed": 5.0
 }]
 
 [node name="Object" type="Node2D" node_paths=PackedStringArray("Body")]
@@ -318,4 +358,6 @@ Body = NodePath("Body")
 
 [node name="Body" type="AnimatedSprite2D" parent="."]
 sprite_frames = SubResource("SpriteFrames_2hlpp")
-animation = &"gold_get"
+animation = &"bricks_regen"
+frame = 4
+frame_progress = 1.0

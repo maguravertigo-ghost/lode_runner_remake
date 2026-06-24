@@ -1,10 +1,9 @@
 res://SCENES/main.tscn
 res://ASSETS/SHADERS/contour.gdshader
-res://SCRIPTS/GLOBAL/Global.gd
-res://SCRIPTS/HUD/PixelFont.gd
-res://SCRIPTS/HUD/hud_string.gd
+res://SCRIPTS/GAMEPLAY/game.gd
 res://SCENES/object.tscn
 res://SCENES/player.tscn
 res://SCENES/bot.tscn
-res://SCRIPTS/GAMEPLAY/game.gd
+res://SCRIPTS/CHARACTER/Character.gd
 res://SCRIPTS/HUD/Controls_HUD.gd
+res://SCRIPTS/CHARACTER/Hero.gd

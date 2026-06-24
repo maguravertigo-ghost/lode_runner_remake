@@ -8,6 +8,8 @@ extends Node
 @export var Game_Window:Panel
 @export var CAM_link:CAMERA_class
 
+@export var Debug_Window:Panel
+
 @export var pixel_font:PixelFont
 
 var LEVEL:int = 1
@@ -20,6 +22,10 @@ var SCORE:int = G.ZERO # ???
 
 var GRID:Array[PackedInt32Array] = []
 var GOLD_GRID:Array[PackedInt32Array] = []
+
+var HOLES_ARR:Array[Object_class] = []
+
+var Secret_Ladder_index_vec:Vector2i
 
 var Tile_names:Array
 var State_names:Array
@@ -84,19 +90,25 @@ func Init_Stage() -> void:
 				BOT_TOTAL += 1
 			G.Tile.GOLD:
 				GRID[CELL_Index_vec.y][CELL_Index_vec.x] = -1
-				var Gold_object:Object_class = create_Object(CELL_Index_vec)
-				Gold_object.Body.play("gold")
-				GOLD_ARR.push_back(Gold_object)
-				
-				GOLD_GRID[CELL_Index_vec.y][CELL_Index_vec.x] = 6
+				GOLD_create(CELL_Index_vec)
 				
 				GOLD_TOTAL += 1
+				
+				Stage_TILES.erase_cell(CELL_Index_vec)
+				
 			G.Tile.LADDER:
 				var Ladder_object:Object_class = create_Object(CELL_Index_vec)
 				Ladder_object.Body.play("ladder")
+				
+				Stage_TILES.erase_cell(CELL_Index_vec)
+				
+			G.Tile.WIN_LADDER:
+				Secret_Ladder_index_vec = CELL_Index_vec
+				
+				Stage_TILES.erase_cell(CELL_Index_vec)
 		
 	#prints("GRID : ", GRID)
-	prints("clear_GRID( GOLD_GRID ) : ", GOLD_GRID)
+	#prints("clear_GRID( GOLD_GRID ) : ", GOLD_GRID)
 
 func update_hud(hero_lives: int, gold_found: int, gold_total: int, bots: int) -> void:
 	# Формируем строку с иконками (временно #)
@@ -174,4 +186,69 @@ func create_Object(param_Index_vec:Vector2i) -> Object_class:
 	G.CAM.add_child(Object_link)
 	
 	return Object_link
+
+func GOLD_create(param_Index_vec:Vector2i) -> void:
+	var Gold_object:Object_class = create_Object(param_Index_vec)
+	Gold_object.Body.play("gold")
 	
+	GOLD_ARR.push_back(Gold_object)
+	
+	GOLD_GRID[param_Index_vec.y][param_Index_vec.x] = G.Tile.GOLD
+
+func GOLD_get(param_Character:Character_class, param_Index_vec:Vector2i) -> void:
+	var gold_grid_cell_value:int = GOLD_GRID[param_Index_vec.y][param_Index_vec.x]
+	if gold_grid_cell_value != G.Tile.GOLD:
+		return
+	
+	# in gold cell~ now - (then) find gold object in array~
+	var find_index:int = -1
+	var x_pos:int = param_Index_vec.x * G.Box_W + G.Box_hW
+	var y_pos:int = param_Index_vec.y * G.Box_W + G.Box_hW
+	
+	for index:int in GOLD_ARR.size():
+		if find_index == -1:
+			var Gold_object:Object_class = GOLD_ARR[index]
+			if Gold_object.position.x == x_pos:
+				if Gold_object.position.y == y_pos:
+					find_index = index
+	
+	
+	var Gold_object:Object_class = GOLD_ARR[find_index]
+	GOLD_ARR.erase(Gold_object)
+	Gold_object.queue_free()
+	
+	GOLD_GRID[param_Index_vec.y][param_Index_vec.x] = -1
+	
+	var get_EFF_Object:Object_class = G.Object_SRC.instantiate()
+	get_EFF_Object._init(true)
+	get_EFF_Object.position = get_position_from_GRID_indexes(param_Index_vec)
+	get_EFF_Object.Body.play("gold_get")
+	
+	G.CAM.add_child(get_EFF_Object)
+	
+	# define if it's player`
+	if param_Character.playable:
+		# P1
+		var Hero_link:Hero_class = (param_Character as Hero_class)
+		Hero_link.GOLD_collected += 1
+		if Hero_link.GOLD_collected == GOLD_TOTAL:
+			Operate_with_WIN_LADDER()
+		
+		update_hud(LIVES, Hero_link.GOLD_collected, GOLD_TOTAL, BOT_TOTAL)
+	else:
+		# BOT~ get gold in his pocket~
+		pass
+
+func Make_Hole_in_the_floor(param_Index_vec:Vector2i) -> void:
+	pass
+
+func Operate_with_WIN_LADDER() -> void:
+	var xi_index:int = Secret_Ladder_index_vec.x
+	var yi_index:int = Secret_Ladder_index_vec.y
+	
+	for index:int in range(yi_index, -1, -1):
+		var Ladder_object:Object_class = create_Object(Vector2i(xi_index, index))
+		Ladder_object.Body.play("win_ladder")
+		GRID[index][xi_index] = G.Tile.LADDER
+		#prints("G.Tile.LADDER : ", G.Tile.LADDER)
+	# play win melody~
