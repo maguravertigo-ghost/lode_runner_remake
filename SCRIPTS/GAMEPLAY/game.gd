@@ -1,6 +1,6 @@
 ## Game data container / contain methods to manage levels/player data
 class_name Game_class
-extends Node
+extends Node2D
 
 # params~
 
@@ -23,7 +23,7 @@ var SCORE:int = G.ZERO # ???
 var GRID:Array[PackedInt32Array] = []
 var GOLD_GRID:Array[PackedInt32Array] = []
 
-var HOLES_ARR:Array[Object_class] = []
+var HOLES_ARR:Array[Hole_delay_counter_class] = []
 
 var Secret_Ladder_index_vec:Vector2i
 
@@ -33,6 +33,8 @@ var State_names:Array
 var Player_link:Hero_class
 var BOTS_ARR:Array[Bot_class]
 var GOLD_ARR:Array = []
+
+var Effects_ARR:Array = ["particles_A", "particles_B", "particles_C"]
 
 # methods~
 func _ready() -> void:
@@ -51,6 +53,24 @@ func _ready() -> void:
 	Init_Stage()
 	
 	G.GAME.update_hud(LIVES, 0, GOLD_TOTAL, BOT_TOTAL)
+
+func _process(_delta: float) -> void:
+	if HOLES_ARR.size() > 0:
+		var cut_index:int = -1
+		var obj_index:int = -1
+		for Hole_delay_obj:Hole_delay_counter_class in HOLES_ARR:
+			obj_index += 1
+			if Hole_delay_obj == null:
+				pass
+			else:
+				Hole_delay_obj.delay_value -= 1
+				if Hole_delay_obj.delay_value == 0:
+					Regen_Hole_in_the_floor(Hole_delay_obj.index_pos)
+					cut_index = obj_index
+					Hole_delay_obj.free()
+		
+		if cut_index > -1:
+			HOLES_ARR.remove_at(cut_index)
 
 
 # stage~
@@ -240,7 +260,45 @@ func GOLD_get(param_Character:Character_class, param_Index_vec:Vector2i) -> void
 		pass
 
 func Make_Hole_in_the_floor(param_Index_vec:Vector2i) -> void:
-	pass
+	var Hole_Object:Object_class = G.Object_SRC.instantiate()
+	Hole_Object._init(true)
+	Hole_Object.position = get_position_from_GRID_indexes(param_Index_vec)
+	G.CAM.add_child(Hole_Object)
+	Hole_Object.Body.play("bricks_dissolve")
+	
+	Hole_Object.object_destroyed.connect(Create_Hole_Regen_delay.bind(param_Index_vec))
+	
+	Stage_TILES.erase_cell(param_Index_vec)
+	GRID[param_Index_vec.y][param_Index_vec.x] = G.EMPTY_CELL
+	
+	# create~ effect~
+	var Effect_Object:Object_class = G.Object_SRC.instantiate()
+	Effect_Object._init(true)
+	Effect_Object.position = Hole_Object.position
+	Effect_Object.position.y -= G.Box_W
+	var rand_animimation_index:int = randi_range(0,2)
+	G.CAM.add_child(Effect_Object)
+	Effect_Object.Body.play(Effects_ARR[rand_animimation_index])
+	
+
+
+func Create_Hole_Regen_delay(param_Index_vec:Vector2i) -> void:
+	var new_Hole_delay_counter:Hole_delay_counter_class = Hole_delay_counter_class.new()
+	new_Hole_delay_counter.index_pos = param_Index_vec
+	HOLES_ARR.push_back(new_Hole_delay_counter)
+	
+
+func Regen_Hole_in_the_floor(param_Index_vec:Vector2i) -> void:
+	var Regen_Hole_Object:Object_class = G.Object_SRC.instantiate()
+	Regen_Hole_Object._init(true)
+	Regen_Hole_Object.position = get_position_from_GRID_indexes(param_Index_vec)
+	G.CAM.add_child(Regen_Hole_Object)
+	Regen_Hole_Object.Body.play("bricks_regen")
+	Regen_Hole_Object.object_destroyed.connect(build_Bricks_in_the_floor.bind(param_Index_vec))
+
+func build_Bricks_in_the_floor(param_Index_vec:Vector2i) -> void:
+	GRID[param_Index_vec.y][param_Index_vec.x] = G.Tile.BRICKS
+	Stage_TILES.set_cell(param_Index_vec, 0, Vector2i(G.Tile.BRICKS, 0))
 
 func Operate_with_WIN_LADDER() -> void:
 	var xi_index:int = Secret_Ladder_index_vec.x

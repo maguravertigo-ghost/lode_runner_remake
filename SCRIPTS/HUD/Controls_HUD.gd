@@ -19,9 +19,11 @@ var MIN:float = 0.55
 var MAX:float = 1.0
 
 @export var Debug_FLAGS:Label
+var Debug_draw_Holes:bool = true
 
 
 func _ready() -> void:
+	
 	All_Buttons_ARR.push_back(Left_PAD)
 	All_Buttons_ARR.push_back(Right_PAD)
 	All_Buttons_ARR.push_back(Up_PAD)

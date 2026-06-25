@@ -49,6 +49,8 @@ var y_Radius:int = 10
 
 var shift:int
 
+@export var CONTROLS:Controls_HUD_class
+
 # constructor
 func _ready() -> void:
 	var container_base_size:Vector2 = Frame_Container.custom_minimum_size
@@ -145,9 +147,22 @@ func update_position() -> void:
 		cx = L + hW
 		cy = T + hH
 		update_Dead_Zone()
-		#queue_redraw()
+		queue_redraw()
 #
-#func _draw() -> void:
+func _draw() -> void:
+	
+	if CONTROLS.Debug_draw_Holes:
+		if G.GAME.HOLES_ARR.size() > 0:
+			for Hole_delay_obj:Hole_delay_counter_class in G.GAME.HOLES_ARR:
+				if Hole_delay_obj == null:
+					pass
+				else:
+					var index_pos:Vector2i = Hole_delay_obj.index_pos
+					pt_0 = Vector2(index_pos.x * G.Box_W, index_pos.y * G.Box_W)
+					pt_1 = Vector2(G.Box_W, G.Box_W)
+					draw_rect(Rect2(pt_0, pt_1), Color.RED, false, 1)
+	
+	return
 	#
 	#pt_0 = Vector2(L,T)
 	#pt_1 = Vector2(R,B)
