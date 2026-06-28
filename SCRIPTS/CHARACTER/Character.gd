@@ -2,6 +2,10 @@
 class_name Character_class
 extends Node2D
 
+var undefined:int = -1
+
+var playable:bool = false
+
 # ------------------------------------------------
 # Экспортируемые параметры
 # ------------------------------------------------
@@ -16,18 +20,22 @@ var walk_to_idle_delay:int = 0 # walk_to_idle_delay_MAX
 var tube_jump_delay_MAX:int = 6
 var tube_jump_delay:int = 0
 
+var fall_speed:int = 2
+
 # ------------------------------------------------
 # Константы состояний
 # ------------------------------------------------
-enum States { NONE, IDLE, WALK_FLOOR, WALK_LADDER, WALK_TUBE, FALLING, SHOOT, DIE, WINNER }
-const STATE_IDLE		 = 1
-const STATE_WALK_FLOOR   = 2
-const STATE_WALK_LADDER  = 3
-const STATE_WALK_TUBE	= 4
-const STATE_FALLING	  = 5
-const STATE_SHOOT		= 6
-const STATE_DIE		  = 7
-const STATE_WINNER	   = 8
+enum States { NONE, IDLE, WALK_FLOOR, WALK_LADDER, WALK_TUBE, FALLING, SHOOT, DIE, WINNER, TRAPPED, RESPAWN }
+const STATE_IDLE = 1
+const STATE_WALK_FLOOR= 2
+const STATE_WALK_LADDER= 3
+const STATE_WALK_TUBE = 4
+const STATE_FALLING = 5
+const STATE_SHOOT = 6
+const STATE_DIE = 7
+const STATE_WINNER = 8
+const STATE_TRAPPED = 9
+const STATE_RESPAWN = 10
 
 # animation names~
 var _idle:StringName = &"idle"
@@ -38,6 +46,8 @@ var _falling:StringName = &"falling"
 var _shoot:StringName = &"shoot"
 var _die:StringName = &"die"
 var _winner:StringName = &"winner"
+var _trapped:StringName = &"trapped"
+var _respawn:StringName = &"respawn"
 
 # ------------------------------------------------
 # Переменные состояния
@@ -94,7 +104,7 @@ func update_cell_info() -> void:
 
 func is_solid_cell(cell_xi: int, cell_yi: int) -> bool:
 	var cell_val = G.GAME.GRID[cell_yi][cell_xi]
-	return cell_val > G.Tile.LADDER   # BRICKS (4), SOLID (5) — твёрдые
+	return cell_val > G.Tile.LADDER and cell_val < G.Tile.HERO   # BRICKS (4), SOLID (5) — твёрдые
 
 # ------------------------------------------------
 # Управление состояниями и анимациями
@@ -120,6 +130,10 @@ func enter_state(new_state: int) -> void:
 				ANIM.switch(_die)
 			STATE_WINNER:
 				ANIM.switch(_winner)
+			STATE_TRAPPED:
+				ANIM.switch(_trapped)
+			STATE_RESPAWN:
+				ANIM.switch(_respawn)
 			_:
 				ANIM.switch(_idle)
 	stop_timer = 0.0
@@ -200,20 +214,24 @@ func move(delta: float) -> void:
 				move_vertically = true
 			else:
 				# ladder movement~ start~ move down~
-				if current_cell < G.Tile.BRICKS: # Empty / Tube / Ladder
+				if current_cell < G.Tile.BRICKS or current_cell == G.Tile.WIN_LADDER: # Empty / Tube / Ladder
 					var below_cell:int = G.GAME.GRID[yi + 1][xi]
 					var can_change_state:bool = false
 					
 					if current_cell == G.Tile.LADDER:
 						can_change_state = true
-					
-					if current_cell == G.EMPTY_CELL:
-						if below_cell == G.Tile.LADDER:
-							can_change_state = true
-					
-					if current_cell == G.Tile.TUBE:
-						if below_cell == G.Tile.LADDER:
-							can_change_state = true
+					else:
+						if current_cell == G.EMPTY_CELL:
+							if below_cell == G.Tile.LADDER:
+								can_change_state = true
+						else:
+							if current_cell == G.Tile.TUBE:
+								if below_cell == G.Tile.LADDER:
+									can_change_state = true
+							else:
+								if current_cell == G.Tile.WIN_LADDER:
+									if below_cell == G.Tile.LADDER:
+										can_change_state = true
 					
 					if can_change_state: # LADDER (3), BRICKS (4), SOLID (5) — опора
 						enter_state(STATE_WALK_LADDER)
@@ -263,7 +281,7 @@ func move(delta: float) -> void:
 		
 		return
 	
-	
+	# move horizontally
 	if x_dir != 0:
 		if x_offset == 0:
 			if is_solid_cell(xi + x_dir, yi):
@@ -300,6 +318,7 @@ func move(delta: float) -> void:
 			else:
 				y_offset += move_speed
 		
+		# check if Char cross the border~
 		var cross_cell_border:bool = false
 		if x_dir > 0:
 			if x_offset > 8:
@@ -315,13 +334,13 @@ func move(delta: float) -> void:
 			x += G.Box_W * x_dir
 			update_cell_info()
 		
-			# start falling~
+			# start falling~ if we move horizontally~ and there's no sloid floor underfeet - statr falling~
 			var can_fall:bool = false
 			if current_cell > G.Tile.PIT:
 				can_fall = false
 			else:
 				var below_cell:int = G.GAME.GRID[yi + 1][xi]
-				if below_cell < G.Tile.LADDER:
+				if below_cell < G.Tile.LADDER or current_cell == G.Tile.TRAP:
 					can_fall = true
 			
 			if can_fall:
@@ -350,7 +369,6 @@ func move(delta: float) -> void:
 # Обработка падения
 # ------------------------------------------------
 func process_falling(delta: float) -> void:
-	var fall_speed = 2
 	y_offset += fall_speed
 
 	if x_offset == 0:
@@ -367,19 +385,40 @@ func process_falling(delta: float) -> void:
 		y_offset = 0
 		update_cell_info()
 		
-		if current_cell == G.Tile.TUBE:
+		if current_cell == G.Tile.TUBE: # grab tube~
 			enter_state(STATE_WALK_TUBE)
 			if x_dir == 0:
 				ANIM.pause()
 		else:
-			var below_cell:int = G.GAME.GRID[yi + 1][xi]
-			if below_cell > G.Tile.TUBE: # LADDER (3), BRICKS (4), SOLID (5) — опора
-				if x_dir == 0:
-					enter_state(STATE_IDLE)
+			if current_cell == G.Tile.TRAP:
+				if playable:
+					var below_cell:int = G.GAME.GRID[yi + 1][xi]
+					if below_cell > G.Tile.TUBE: # LADDER (3), BRICKS (4), SOLID (5) — опора
+						if x_dir == 0:
+							enter_state(STATE_IDLE)
+						else:
+							enter_state(STATE_WALK_FLOOR)
 				else:
-					enter_state(STATE_WALK_FLOOR)
+					# enter Trapped state~
+					enter_state(STATE_TRAPPED)
+					G.GAME.GRID[yi][xi] = G.Tile.SOLID
+					if !playable: # BOT case - if has gold~ in his posket
+						if (self as Bot_class).gold_pocket == 1:
+							var new_Gold_pos_index:Vector2i = Vector2i.ZERO
+							new_Gold_pos_index.x = xi
+							new_Gold_pos_index.y = yi - 1
+							(self as Bot_class).gold_pocket = 0
+							G.GAME.GOLD_create(new_Gold_pos_index)
+						
 			else:
-				pass # continue - falling~
+				var below_cell:int = G.GAME.GRID[yi + 1][xi]
+				if below_cell > G.Tile.TUBE: # LADDER (3), BRICKS (4), SOLID (5) — опора
+					if x_dir == 0:
+						enter_state(STATE_IDLE)
+					else:
+						enter_state(STATE_WALK_FLOOR)
+				else:
+					pass # continue - falling~
 
 	position.x = x + x_offset
 	position.y = y + y_offset

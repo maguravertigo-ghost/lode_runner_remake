@@ -24,13 +24,14 @@ static var Object_SRC = preload("res://SCENES/object.tscn")
 static var Nes_FONT_SRC = preload("res://FONT/pixel_scaled_image.png")
 
 static var EMPTY_CELL:int = G.N_ONE
-enum Tile{ WIN_LADDER, PIT, TUBE, LADDER, BRICKS, SOLID, HERO, BOT, GOLD }
+enum Tile{ TRAP, PIT, TUBE, LADDER, BRICKS, SOLID, HERO, BOT, GOLD, WIN_LADDER }
 
 static var FLAGS:FLAGS_class
 static var GAME:Game_class
 
 static var CAM:CAMERA_class
 static var Player:Hero_class
+static var Observe_Target:Character_class
 
 func _init() -> void:
 	link = self

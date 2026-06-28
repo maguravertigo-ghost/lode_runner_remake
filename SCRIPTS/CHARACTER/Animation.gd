@@ -33,7 +33,7 @@ var anim_time:float = 0.0   # накопленное время в секунд�
 
 # methods~
 func process(delta: float) -> void:
-	if anim_speed <= 0.0:
+	if anim_speed == 0.0:
 		return
 	# Накопление времени
 	anim_time += delta * anim_speed   # anim_speed = кадров в секунду

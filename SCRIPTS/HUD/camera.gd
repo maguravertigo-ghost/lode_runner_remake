@@ -50,6 +50,7 @@ var y_Radius:int = 10
 var shift:int
 
 @export var CONTROLS:Controls_HUD_class
+var Debug_draw_grid:bool = false
 
 # constructor
 func _ready() -> void:
@@ -61,9 +62,9 @@ func _ready() -> void:
 	hH = H / 2.0
 	
 	L_bound = 0.0
-	T_bound = 28.0
+	T_bound = 0.0
 	R_bound = -320.0
-	B_bound = -28.0
+	B_bound = -64.0
 	
 	#queue_redraw()
 
@@ -160,34 +161,35 @@ func _draw() -> void:
 					var index_pos:Vector2i = Hole_delay_obj.index_pos
 					pt_0 = Vector2(index_pos.x * G.Box_W, index_pos.y * G.Box_W)
 					pt_1 = Vector2(G.Box_W, G.Box_W)
-					draw_rect(Rect2(pt_0, pt_1), Color.RED, false, 1)
+					draw_rect(Rect2(pt_0, pt_1), Color.RED, false, 0.5)
 	
-	return
-	#
-	#pt_0 = Vector2(L,T)
-	#pt_1 = Vector2(R,B)
-	#draw_line(pt_0, pt_1, Color.YELLOW, 1)
-	#
-	#pt_0 = Vector2(R,T)
-	#pt_1 = Vector2(L,B)
-	#draw_line(pt_0, pt_1, Color.YELLOW, 1)
-	#
-	#pt_0 = Vector2(cx,cy)
-	#
-	#pt_1 = Vector2(cx,cy - 50)
-	#draw_line(pt_0, pt_1, Color.RED, 1)
-	#pt_1 = Vector2(cx,cy + 50)
-	#draw_line(pt_0, pt_1, Color.RED, 1)
-	#pt_1 = Vector2(cx - 50,cy)
-	#draw_line(pt_0, pt_1, Color.RED, 1)
-	#pt_1 = Vector2(cx + 50,cy)
-	#draw_line(pt_0, pt_1, Color.RED, 1)
-	#
-	#var x_pos:float = 0 - position.x + hW
-	#var y_pos:float = 0 - position.y + hH
-	#pt_0 = Vector2(x_pos - x_Radius, y_pos - y_Radius)
-	#pt_1 = Vector2(x_Radius * 2, y_Radius * 2)
-	#draw_rect(Rect2(pt_0, pt_1), Color.SKY_BLUE, false, 1)
+	if !Debug_draw_grid:
+		return
+	
+	pt_0 = Vector2(L,T)
+	pt_1 = Vector2(R,B)
+	draw_line(pt_0, pt_1, Color.YELLOW, 1)
+	
+	pt_0 = Vector2(R,T)
+	pt_1 = Vector2(L,B)
+	draw_line(pt_0, pt_1, Color.YELLOW, 1)
+	
+	pt_0 = Vector2(cx,cy)
+	
+	pt_1 = Vector2(cx,cy - 50)
+	draw_line(pt_0, pt_1, Color.RED, 1)
+	pt_1 = Vector2(cx,cy + 50)
+	draw_line(pt_0, pt_1, Color.RED, 1)
+	pt_1 = Vector2(cx - 50,cy)
+	draw_line(pt_0, pt_1, Color.RED, 1)
+	pt_1 = Vector2(cx + 50,cy)
+	draw_line(pt_0, pt_1, Color.RED, 1)
+	
+	var x_pos:float = 0 - position.x + hW
+	var y_pos:float = 0 - position.y + hH
+	pt_0 = Vector2(x_pos - x_Radius, y_pos - y_Radius)
+	pt_1 = Vector2(x_Radius * 2, y_Radius * 2)
+	draw_rect(Rect2(pt_0, pt_1), Color.SKY_BLUE, false, 1)
 	
 	
 	

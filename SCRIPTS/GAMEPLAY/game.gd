@@ -46,6 +46,8 @@ func _ready() -> void:
 	Tile_names = G.Tile.keys()
 	State_names = Character_class.States.keys()
 	
+	Game_Window.clip_contents = true
+	
 	GOLD_TOTAL = 0
 	BOT_TOTAL = 0
 	
@@ -105,6 +107,7 @@ func Init_Stage() -> void:
 				G.Player.current_cell = GRID[CELL_Index_vec.y][CELL_Index_vec.x]
 				G.Player.current_cell_value = G.cell_value_to_String(G.Player.current_cell)
 			G.Tile.BOT:
+				GRID[CELL_Index_vec.y][CELL_Index_vec.x] = -1
 				create_BOT_Character(CELL_Index_vec)
 				
 				BOT_TOTAL += 1
@@ -184,16 +187,20 @@ func create_Player_Character(param_Index_vec:Vector2i) -> void:
 	#Player_link.Body.play("walk_floor")
 	G.CAM.add_child(Player_link)
 	
-	G.Player = Player_link # transfer player link to global
+	#G.Observe_Target = Player_link
 	
-	pass
+	G.Player = Player_link # transfer player link to global
 
 func create_BOT_Character(param_Index_vec:Vector2i) -> void:
 	Stage_TILES.erase_cell(param_Index_vec)
 	
 	var BOT_link:Bot_class = G.BOT_SRC.instantiate()
 	BOT_link.position = get_position_from_GRID_indexes(param_Index_vec)
-	BOT_link.Body.play("walk_floor")
+	
+	G.Observe_Target = BOT_link
+	
+	BOT_link.setup(BOT_link.position.x, BOT_link.position.y, param_Index_vec.x, param_Index_vec.y)
+	#BOT_link.Body.play("walk_floor")
 	G.CAM.add_child(BOT_link)
 	
 	BOTS_ARR.push_back(BOT_link)
@@ -237,7 +244,7 @@ func GOLD_get(param_Character:Character_class, param_Index_vec:Vector2i) -> void
 	GOLD_ARR.erase(Gold_object)
 	Gold_object.queue_free()
 	
-	GOLD_GRID[param_Index_vec.y][param_Index_vec.x] = -1
+	GOLD_GRID[param_Index_vec.y][param_Index_vec.x] = 0
 	
 	var get_EFF_Object:Object_class = G.Object_SRC.instantiate()
 	get_EFF_Object._init(true)
@@ -269,7 +276,8 @@ func Make_Hole_in_the_floor(param_Index_vec:Vector2i) -> void:
 	Hole_Object.object_destroyed.connect(Create_Hole_Regen_delay.bind(param_Index_vec))
 	
 	Stage_TILES.erase_cell(param_Index_vec)
-	GRID[param_Index_vec.y][param_Index_vec.x] = G.EMPTY_CELL
+	GRID[param_Index_vec.y][param_Index_vec.x] = G.Tile.TRAP
+	Stage_TILES.set_cell(param_Index_vec, 0, Vector2i( G.Tile.TRAP , 0 ))
 	
 	# create~ effect~
 	var Effect_Object:Object_class = G.Object_SRC.instantiate()
@@ -297,8 +305,32 @@ func Regen_Hole_in_the_floor(param_Index_vec:Vector2i) -> void:
 	Regen_Hole_Object.object_destroyed.connect(build_Bricks_in_the_floor.bind(param_Index_vec))
 
 func build_Bricks_in_the_floor(param_Index_vec:Vector2i) -> void:
+	#cclear tiles~
+	Stage_TILES.erase_cell(param_Index_vec)
+	
+	# check if BOT - is inside brick~
+	var cell_value:int = GRID[param_Index_vec.y][param_Index_vec.x]
+	#prints("INSIDE - CHECK~ cell_value = ", Tile_names[cell_value])
+	for BOT_link:Bot_class in BOTS_ARR:
+		if BOT_link != null:
+			if BOT_link.state == Character_class.STATE_TRAPPED: # if inside the trap~
+				#if cell_value == G.Tile.TRAP:
+					#prints("INSIDE - CHECK~ cell_value == G.Tile.TRAP")
+				if BOT_link.xi == param_Index_vec.x:
+					if BOT_link.yi == param_Index_vec.y:
+						prints("WAS CAUGHT")
+						BOT_link.enter_state(BOT_link.STATE_DIE)
+						BOT_link.is_empty_cell = false
+						GRID[param_Index_vec.y][param_Index_vec.x] = G.Tile.SOLID # tricky move~ we place ther a solid block - to prevent dissolving
+						Stage_TILES.set_cell(param_Index_vec, 0, Vector2i(G.Tile.BRICKS, 0))
+						BOT_link.update_cell_info()
+						return
+	
+	# check if player is inside the trap~
+	
 	GRID[param_Index_vec.y][param_Index_vec.x] = G.Tile.BRICKS
 	Stage_TILES.set_cell(param_Index_vec, 0, Vector2i(G.Tile.BRICKS, 0))
+	
 
 func Operate_with_WIN_LADDER() -> void:
 	var xi_index:int = Secret_Ladder_index_vec.x
