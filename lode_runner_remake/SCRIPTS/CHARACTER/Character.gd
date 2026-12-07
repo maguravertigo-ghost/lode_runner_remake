@@ -95,7 +95,7 @@ func setup(start_x: int, start_y: int, start_xi: int, start_yi: int) -> void:
 	stop_timer = 0.0
 
 # ------------------------------------------------
-# –í—Å–ø–æ–º–æ–≥–∞—Ç–µ–ª—å–Ω—ã–µ —Ñ—É–Ω–∫—Ü–∏–∏
+# –í—Å–ø–æ–º–æ–≥–∞—Ç–µ–ª—å–Ω—ã–µ —Å–æ—Å—Ç–æ—è–Ω–∏—è
 # ------------------------------------------------
 func update_cell_info() -> void:
 	current_cell = G.GAME.GRID[yi][xi]
@@ -106,329 +106,6 @@ func is_solid_cell(cell_xi: int, cell_yi: int) -> bool:
 	if cell_xi < 0 or cell_xi >= G.Columns or cell_yi < 0 or cell_yi >= G.Rows:
 		return true
 	var cell_val = G.GAME.GRID[cell_yi][cell_xi]
-	if cell_val > G.Tile.LADDER and cell_val < G.Tile.HERO:   # BRICKS (4), SOLID (5) ‚Äî —Ç–≤—ë—Ä–¥—ã–µ
+	if cell_val > G.Tile.LADDER and cell_val < G.Tile.HERO:    # BRICKS (4), SOLID (5) ‚Äî –≤–µ—ë—Ä–¥—ã–µ
 		return true
-	# –±–æ—Ç—ã –Ω–µ –ø—Ä–æ—Ö–æ–¥—è—Ç —á–µ—Ä–µ–∑ –¥—Ä—É–≥ –¥—Ä—É–≥–∞
-	if not playable:
-		for b in G.GAME.BOTS_ARR:
-			if b != self and b.xi == cell_xi and b.yi == cell_yi:
-				return true
-	return false
-
-# ------------------------------------------------
-# –£–ø—Ä–∞–≤–ª–µ–Ω–∏–µ —Å–æ—Å—Ç–æ—è–Ω–∏—è–º–∏ –∏ –∞–Ω–∏–º–∞—Ü–∏—è–º–∏
-# ------------------------------------------------
-func enter_state(new_state: int) -> void:
-	state = new_state
-	if ANIM.Body_link != null:
-		match state:
-			STATE_IDLE:
-				ANIM.switch(_idle)
-			STATE_WALK_FLOOR:
-				ANIM.switch(_walk_floor)
-			STATE_WALK_LADDER:
-				ANIM.switch(_walk_ladder)
-			STATE_WALK_TUBE:
-				ANIM.switch(_walk_tube)
-				tube_jump_delay = tube_jump_delay_MAX
-			STATE_FALLING:
-				ANIM.switch(_falling)
-			STATE_SHOOT:
-				ANIM.switch(_shoot)
-			STATE_DIE:
-				ANIM.switch(_die)
-			STATE_WINNER:
-				ANIM.switch(_winner)
-			STATE_TRAPPED:
-				ANIM.switch(_trapped)
-			STATE_RESPAWN:
-				ANIM.switch(_respawn)
-			_:
-				ANIM.switch(_idle)
-	stop_timer = 0.0
-
-# ------------------------------------------------
-# –û—Å–Ω–æ–≤–Ω–æ–π –º–µ—Ç–æ–¥ –¥–≤–∏–∂–µ–Ω–∏—è
-# ------------------------------------------------
-
-func move(delta: float) -> void:
-	if ANIM and ANIM.Body_link:
-		ANIM.process(delta)
-	
-	if tube_jump_delay > 0:
-		tube_jump_delay -= 1
-	
-	if movement_delay > 0:
-		movement_delay -= 1
-		return
-	else:
-		movement_delay = 1
-	
-	if state == STATE_FALLING:
-		process_falling(delta)
-		return
-	
-	var is_moving:bool = false
-	if y_dir != 0:
-		if y_offset == 0:
-			if is_solid_cell(xi, yi + y_dir):
-				y_dir = 0
-				if ANIM.anim_speed != 0:
-					ANIM.pause()
-			else:
-				if y_dir < 0:
-					if current_cell != G.Tile.LADDER:
-						y_dir = 0
-						if ANIM.anim_speed != 0:
-							ANIM.pause()
-	else:
-		# stop animation - key - isn't pressed~
-		if ANIM.anim_speed > 0:
-			ANIM.pause()
-	
-	var move_vertically:bool = false
-	if y_dir != 0:
-		if y_dir > 0:
-			# moving - DOWN~
-			if state == STATE_WALK_TUBE:
-				if current_cell == G.Tile.TUBE:
-					if tube_jump_delay == 0:
-						# check cell below~
-						var below_cell:int = G.GAME.GRID[yi + 1][xi]
-						if below_cell < G.Tile.LADDER: # LADDER (3), BRICKS (4), SOLID (5) ‚Äî –æ–ø–æ—Ä–∞
-							# can jump down~
-							enter_state(STATE_FALLING)
-							return
-			
-			if state == STATE_WALK_LADDER:
-				y_offset += y_dir * move_speed
-				if y_offset > 8:
-					# enter next cell~
-					yi += y_dir
-					y += G.Box_W * y_dir
-					y_offset = -6
-					update_cell_info()
-				else:
-					if y_offset == 0:
-						if current_cell < G.Tile.LADDER:
-							if current_cell == G.Tile.TUBE:
-								# grab tube~
-								enter_state(STATE_WALK_TUBE)
-								ANIM.pause()
-								return
-							else:
-								enter_state(STATE_FALLING)
-								return
-				
-				move_vertically = true
-			else:
-				# ladder movement~ start~ move down~
-				if current_cell < G.Tile.BRICKS or current_cell == G.Tile.WIN_LADDER: # Empty / Tube / Ladder
-					var below_cell:int = G.GAME.GRID[yi + 1][xi]
-					var can_change_state:bool = false
-					
-					if current_cell == G.Tile.LADDER:
-						can_change_state = true
-					else:
-						if current_cell == G.EMPTY_CELL:
-							if below_cell == G.Tile.LADDER:
-								can_change_state = true
-						else:
-							if current_cell == G.Tile.TUBE:
-								if below_cell == G.Tile.LADDER:
-									can_change_state = true
-							else:
-								if current_cell == G.Tile.WIN_LADDER:
-									if below_cell == G.Tile.LADDER:
-										can_change_state = true
-					
-					if can_change_state: # LADDER (3), BRICKS (4), SOLID (5) ‚Äî –æ–ø–æ—Ä–∞
-						enter_state(STATE_WALK_LADDER)
-						return
-			
-		else: # y_dir < 0
-			if state == STATE_WALK_LADDER:
-				y_offset += y_dir * move_speed
-				if y_offset < -6:
-					# enter next cell~
-					yi += y_dir
-					y += G.Box_W * y_dir
-					y_offset = 8
-					update_cell_info()
-				else:
-					if y_offset == 0:
-						if current_cell < G.Tile.LADDER:
-							if current_cell == G.Tile.TUBE:
-								# grab tube~
-								enter_state(STATE_WALK_TUBE)
-								ANIM.pause()
-								return
-							else:
-								ANIM.pause()
-								return
-				move_vertically = true
-			else:
-				# ladder movement~ start~ move up~
-				if current_cell < G.Tile.BRICKS: # Empty / Tube / Ladder
-					enter_state(STATE_WALK_LADDER)
-					return
-	
-	if move_vertically:
-		if x_offset == 0:
-			pass
-		else: # align by x-axis~
-			if x_offset > 0:
-				x_offset -= move_speed
-			else:
-				x_offset += move_speed
-		
-		if state == STATE_WALK_LADDER:
-			ANIM.resume()
-		
-		position.x = x + x_offset
-		position.y = y + y_offset
-		
-		return
-	
-	# move horizontally
-	if x_dir != 0:
-		if x_offset == 0:
-			if is_solid_cell(xi + x_dir, yi):
-				x_dir = 0
-				if ANIM.anim_speed != 0:
-					ANIM.pause()
-	else:
-		# stop animation - key - isn't pressed~
-		
-		if state == STATE_IDLE:
-			pass
-		else:
-			if ANIM.anim_speed > 0:
-				ANIM.pause()
-				if state == STATE_WALK_FLOOR:
-					walk_to_idle_delay = 0
-			else:
-				if state == STATE_WALK_FLOOR:
-					if walk_to_idle_delay < walk_to_idle_delay_MAX:
-						walk_to_idle_delay += 1
-					else:
-						walk_to_idle_delay = 0 
-						enter_state(STATE_IDLE) # enter the state after delay~
-	
-	if x_dir != 0:
-		x_offset += x_dir * move_speed
-		is_moving = true
-		
-		if y_offset == 0:
-			pass
-		else: # align by y-axis~
-			if y_offset > 0:
-				y_offset -= move_speed
-			else:
-				y_offset += move_speed
-		
-		# check if Char cross the border~
-		var cross_cell_border:bool = false
-		if x_dir > 0:
-			if x_offset > 8:
-				x_offset = -6
-				cross_cell_border = true
-		else:
-			if x_offset < -8:
-				x_offset = 6
-				cross_cell_border = true
-		
-		if cross_cell_border:
-			xi += x_dir
-			x += G.Box_W * x_dir
-			update_cell_info()
-		
-			# start falling~ if we move horizontally~ and there's no sloid floor underfeet - statr falling~
-			var can_fall:bool = false
-			if current_cell > G.Tile.PIT:
-				can_fall = false
-			else:
-				var below_cell:int = G.GAME.GRID[yi + 1][xi]
-				if below_cell < G.Tile.LADDER or current_cell == G.Tile.TRAP:
-					can_fall = true
-			
-			if can_fall:
-				y_offset += move_speed # ?? 2 or 1 ???
-				enter_state(STATE_FALLING) # enter if not in the state~
-			else:
-				if current_cell == G.Tile.TUBE:
-					# grab tube~
-					if state != STATE_WALK_TUBE:
-						enter_state(STATE_WALK_TUBE) # enter if not in the state~
-				else:
-					# walk floor
-					if state != STATE_WALK_FLOOR:
-						enter_state(STATE_WALK_FLOOR) # enter if not in the state~
-	
-	if is_moving:
-		if state == STATE_IDLE or state == STATE_WALK_LADDER:
-			enter_state(STATE_WALK_FLOOR) # enter if not in the state~
-		else:
-			ANIM.resume() # play animation if - in the state~
-	
-	position.x = x + x_offset
-	position.y = y + y_offset
-
-# ------------------------------------------------
-# –û–±—Ä–∞–±–æ—Ç–∫–∞ –ø–∞–¥–µ–Ω–∏—è
-# ------------------------------------------------
-func process_falling(delta: float) -> void:
-	y_offset += fall_speed
-
-	if x_offset == 0:
-		pass
-	else:
-		if x_offset > 0:
-			x_offset -= move_speed
-		else:
-			x_offset += move_speed
-
-	if y_offset == G.Box_W:
-		yi += 1
-		y += G.Box_W
-		y_offset = 0
-		update_cell_info()
-		
-		if current_cell == G.Tile.TUBE: # grab tube~
-			enter_state(STATE_WALK_TUBE)
-			if x_dir == 0:
-				ANIM.pause()
-		else:
-			if current_cell == G.Tile.TRAP:
-				if playable:
-					var below_cell:int = G.GAME.GRID[yi + 1][xi]
-					if below_cell > G.Tile.TUBE: # LADDER (3), BRICKS (4), SOLID (5) ‚Äî –æ–ø–æ—Ä–∞
-						if x_dir == 0:
-							enter_state(STATE_IDLE)
-						else:
-							enter_state(STATE_WALK_FLOOR)
-				else:
-					# enter Trapped state~
-					enter_state(STATE_TRAPPED)
-					G.GAME.GRID[yi][xi] = G.Tile.SOLID
-					Bot_class.mark_dirty()
-					if !playable: # BOT case - if has gold~ in his posket
-						if (self as Bot_class).gold_pocket == 1:
-							var new_Gold_pos_index:Vector2i = Vector2i.ZERO
-							new_Gold_pos_index.x = xi
-							new_Gold_pos_index.y = yi - 1
-							(self as Bot_class).gold_pocket = 0
-							G.GAME.GOLD_create(new_Gold_pos_index)
-						
-			else:
-				var below_cell:int = G.GAME.GRID[yi + 1][xi]
-				if below_cell > G.Tile.TUBE: # LADDER (3), BRICKS (4), SOLID (5) ‚Äî –æ–ø–æ—Ä–∞
-					if x_dir == 0:
-						enter_state(STATE_IDLE)
-					else:
-						enter_state(STATE_WALK_FLOOR)
-				else:
-					pass # continue - falling~
-
-	position.x = x + x_offset
-	position.y = y + y_offset
+	# –±–æ—Ç—ã –Ω–µ –ø—Ä–æ—Ö–æ–¥—è—Ç —á–µ—Ä–µ–∑ –¥–Ä–ÉBˇFB˚FB◊B˜B„F<(%•òÅπΩ–Å¡±ÖÂÖâ±îË($%ôΩ»ÅàÅ•∏Åπ5π	=QM}I$Ë($$%•òÅàÄÑÙÅÕï±òÅÖπêÅàπ·§ÄÙÙÅçï±±}·§ÅÖπêÅàπÂ§ÄÙÙÅçï±±}Â§Ë($$$%…ï—’…∏Å—…’î(%…ï—’…∏ÅôÖ±Õî((åÄ¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥(åÉBèBˇFB√BÀBÔB◊B˜B„F?BÛB‡ÉB‡ÉB√B˜B„BÛB√FB„F?BÛB‡(åÄ¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥)ô’πåÅïπ—ï…}Õ—Ö—î°πï›}Õ—Ö—îËÅ•π–§Ä¥¯ÅŸΩ•êË(%Õ—Ö—îÄÙÅπï›}Õ—Ö—î(%•òÅ9%4π	ΩëÂ}±•π¨ÄÑÙÅπ’±∞Ë($%µÖ—ç†ÅÕ—Ö—îË($$%MQQ}%1Ë($$$%9%4πÕ›•—ç†°}•ë±î§($$%MQQ}]1-}1==HË($$$%9%4πÕ›•—ç†°}›Ö±≠}ô±ΩΩ»§($$%MQQ}]1-}1HË($$$%9%4πÕ›•—ç†°}›Ö±≠}±Öëëï»§($$%MQQ}]1-}QU	Ë($$$%9%4πÕ›•—ç†°}›Ö±≠}—’âî§($$$%—’âï}©’µ¡}ëï±Ö‰ÄÙÅ—’âï}©’µ¡}ëï±ÖÂ}5`($$%MQQ}11%9Ë($$$%9%4πÕ›•—ç†°}ôÖ±±•πú§($$%MQQ}M!==PË($$$%9%4πÕ›•—ç†°}Õ°ΩΩ–§($$%MQQ}%Ë($$$%9%4πÕ›•—ç†°}ë•î§($$%MQQ}]%99HË($$$%9%4πÕ›•—ç†°}›•ππï»§($$%MQQ}QIAAË($$$%9%4πÕ›•—ç†°}—…Ö¡¡ïê§($$%MQQ}IMA]8Ë($$$%9%4πÕ›•—ç†°}…ïÕ¡Ö›∏§($$%|Ë($$$%9%4πÕ›•—ç†°}•ë±î§(%Õ—Ω¡}—•µï»ÄÙÄ¿∏¿((åÄ¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥(åÉB{FB˜B˚BÀB˜B˚B‰ÉBÛB◊FB˚B–ÉB”BÀB„B€B◊B˜B„F<(åÄ¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥()ô’πåÅµΩŸî°ëï±—ÑËÅô±ΩÖ–§Ä¥¯ÅŸΩ•êË(%•òÅ9%4ÅÖπêÅ9%4π	ΩëÂ}±•π¨Ë($%9%4π¡…ΩçïÕÃ°ëï±—Ñ§($(%•òÅ—’âï}©’µ¡}ëï±Ö‰Ä¯Ä¿Ë($%—’âï}©’µ¡}ëï±Ö‰Ä¥ÙÄƒ($(%•òÅµΩŸïµïπ—}ëï±Ö‰Ä¯Ä¿Ë($%µΩŸïµïπ—}ëï±Ö‰Ä¥ÙÄƒ($%…ï—’…∏(%ï±ÕîË($%µΩŸïµïπ—}ëï±Ö‰ÄÙÄƒ($(%•òÅÕ—Ö—îÄÙÙÅMQQ}11%9Ë($%¡…ΩçïÕÕ}ôÖ±±•πú°ëï±—Ñ§($%…ï—’…∏($(%ŸÖ»Å•Õ}µΩŸ•πúÈâΩΩ∞ÄÙÅôÖ±Õî(%•òÅÂ}ë•»ÄÑÙÄ¿Ë($%•òÅÂ}ΩôôÕï–ÄÙÙÄ¿Ë($$%•òÅ•Õ}ÕΩ±•ë}çï±∞°·§∞ÅÂ§Ä¨ÅÂ}ë•»§Ë($$$%Â}ë•»ÄÙÄ¿($$$%•òÅ9%4πÖπ•µ}Õ¡ïïêÄÑÙÄ¿Ë($$$$%9%4π¡Ö’Õî†§($$%ï±ÕîË($$$%•òÅÂ}ë•»ÄÄ¿Ë($$$$%•òÅç’……ïπ—}çï±∞ÄÑÙÅπQ•±îπ1HË($$$$$%Â}ë•»ÄÙÄ¿($$$$$%•òÅ9%4πÖπ•µ}Õ¡ïïêÄÑÙÄ¿Ë($$$$$$%9%4π¡Ö’Õî†§(%ï±ÕîË($$åÅÕ—Ω¿ÅÖπ•µÖ—•Ω∏Ä¥Å≠ï‰Ä¥Å•Õ∏ù–Å¡…ïÕÕïë¯($%•òÅ9%4πÖπ•µ}Õ¡ïïêÄ¯Ä¿Ë($$%9%4π¡Ö’Õî†§($(%ŸÖ»ÅµΩŸï}Ÿï…—•çÖ±±‰ÈâΩΩ∞ÄÙÅôÖ±Õî(%•òÅÂ}ë•»ÄÑÙÄ¿Ë($%•òÅÂ}ë•»Ä¯Ä¿Ë($$$åÅµΩŸ•πúÄ¥Å=]9¯($$%•òÅÕ—Ö—îÄÙÙÅMQQ}]1-}QU	Ë($$$%•òÅç’……ïπ—}çï±∞ÄÙÙÅπQ•±îπQU	Ë($$$$%•òÅ—’âï}©’µ¡}ëï±Ö‰ÄÙÙÄ¿Ë($$$$$$åÅç°ïç¨Åçï±∞Åâï±Ω›¯($$$$$%ŸÖ»Åâï±Ω›}çï±∞È•π–ÄÙÅπ5πI%mÂ§Ä¨Ä≈um·•t($$$$$%•òÅâï±Ω›}çï±∞ÄÅπQ•±îπ1HËÄåÅ1HÄ†Ã§∞Å	I%-LÄ†–§∞ÅM=1%Ä†‘§ÉäPÉB˚BˇB˚FB¿($$$$$$$åÅçÖ∏Å©’µ¿ÅëΩ›π¯($$$$$$%ïπ—ï…}Õ—Ö—î°MQQ}11%9§($$$$$$%…ï—’…∏($$$($$%•òÅÕ—Ö—îÄÙÙÅMQQ}]1-}1HË($$$%Â}ΩôôÕï–Ä¨ÙÅÂ}ë•»Ä®ÅµΩŸï}Õ¡ïïê($$$%•òÅÂ}ΩôôÕï–Ä¯Ä‡Ë($$$$$åÅïπ—ï»Åπï·–Åçï±±¯($$$$%Â§Ä¨ÙÅÂ}ë•»($$$$%‰Ä¨ÙÅπ	Ω·}\Ä®ÅÂ}ë•»($$$$%Â}ΩôôÕï–ÄÙÄ¥ÿ($$$$%’¡ëÖ—ï}çï±±}•πôº†§($$$%ï±ÕîË($$$$%•òÅÂ}ΩôôÕï–ÄÙÙÄ¿Ë($$$$$%•òÅç’……ïπ—}çï±∞ÄÅπQ•±îπ1HË($$$$$$%•òÅç’……ïπ—}çï±∞ÄÙÙÅπQ•±îπQU	Ë($$$$$$$$åÅù…ÖàÅ—’âï¯($$$$$$$%ïπ—ï…}Õ—Ö—î°MQQ}]1-}QU	§($$$$$$$%9%4π¡Ö’Õî†§($$$$$$$%…ï—’…∏($$$$$$%ï±ÕîË($$$$$$$%ïπ—ï…}Õ—Ö—î°MQQ}11%9§($$$$$$$%…ï—’…∏($$$$($$$%µΩŸï}Ÿï…—•çÖ±±‰ÄÙÅ—…’î($$%ï±ÕîË($$$$åÅ±Öëëï»ÅµΩŸïµïπ—¯ÅÕ—Ö…—¯ÅµΩŸîÅëΩ›π¯($$$%•òÅç’……ïπ—}çï±∞ÄÅπQ•±îπ	I%-LÅΩ»Åç’……ïπ—}çï±∞ÄÙÙÅπQ•±îπ]%9}1HËÄåÅµ¡—‰ÄºÅQ’âîÄºÅ1Öëëï»($$$$%ŸÖ»Åâï±Ω›}çï±∞È•π–ÄÙÅπ5πI%mÂ§Ä¨Ä≈um·•t($$$$%ŸÖ»ÅçÖπ}ç°Öπùï}Õ—Ö—îÈâΩΩ∞ÄÙÅôÖ±Õî($$$$$($$$$%•òÅç’……ïπ—}çï±∞ÄÙÙÅπQ•±îπ1HË($$$$$%çÖπ}ç°Öπùï}Õ—Ö—îÄÙÅ—…’î($$$$%ï±ÕîË($$$$$%•òÅç’……ïπ—}çï±∞ÄÙÙÅπ5AQe}10Ë($$$$$$%•òÅâï±Ω›}çï±∞ÄÙÙÅπQ•±îπ1HË($$$$$$$%çÖπ}ç°Öπùï}Õ—Ö—îÄÙÅ—…’î($$$$$%ï±ÕîË($$$$$$%•òÅç’……ïπ—}çï±∞ÄÙÙÅπQ•±îπQU	Ë($$$$$$$%•òÅâï±Ω›}çï±∞ÄÙÙÅπQ•±îπ1HË($$$$$$$$%çÖπ}ç°Öπùï}Õ—Ö—îÄÙÅ—…’î($$$$$$%ï±ÕîË($$$$$$$%•òÅç’……ïπ—}çï±∞ÄÙÙÅπQ•±îπ]%9}1HË($$$$$$$$%•òÅâï±Ω›}çï±∞ÄÙÙÅπQ•±îπ1HË($$$$$$$$$%çÖπ}ç°Öπùï}Õ—Ö—îÄÙÅ—…’î($$$$$($$$$%•òÅçÖπ}ç°Öπùï}Õ—Ö—îËÄåÅ1HÄ†Ã§∞Å	I%-LÄ†–§∞ÅM=1%Ä†‘§ÉäPÉB˚BˇB˚FB¿($$$$$%ïπ—ï…}Õ—Ö—î°MQQ}]1-}1H§($$$$$%…ï—’…∏($$$($%ï±ÕîËÄåÅÂ}ë•»ÄÄ¿($$%•òÅÕ—Ö—îÄÙÙÅMQQ}]1-}1HË($$$%Â}ΩôôÕï–Ä¨ÙÅÂ}ë•»Ä®ÅµΩŸï}Õ¡ïïê($$$%•òÅÂ}ΩôôÕï–ÄÄ¥ÿË($$$$$åÅïπ—ï»Åπï·–Åçï±±¯($$$$%Â§Ä¨ÙÅÂ}ë•»($$$$%‰Ä¨ÙÅπ	Ω·}\Ä®ÅÂ}ë•»($$$$%Â}ΩôôÕï–ÄÙÄ‡($$$$%’¡ëÖ—ï}çï±±}•πôº†§($$$%ï±ÕîË($$$$%•òÅÂ}ΩôôÕï–ÄÙÙÄ¿Ë($$$$$%•òÅç’……ïπ—}çï±∞ÄÅπQ•±îπ1HË($$$$$$%•òÅç’……ïπ—}çï±∞ÄÙÙÅπQ•±îπQU	Ë($$$$$$$$åÅù…ÖàÅ—’âï¯($$$$$$$%ïπ—ï…}Õ—Ö—î°MQQ}]1-}QU	§($$$$$$$%9%4π¡Ö’Õî†§($$$$$$$%…ï—’…∏($$$$$$%ï±ÕîË($$$$$$$%9%4π¡Ö’Õî†§($$$$$$$%…ï—’…∏($$$%µΩŸï}Ÿï…—•çÖ±±‰ÄÙÅ—…’î($$%ï±ÕîË($$$$åÅ±Öëëï»ÅµΩŸïµïπ—¯ÅÕ—Ö…—¯ÅµΩŸîÅ’¡¯($$$%•òÅç’……ïπ—}çï±∞ÄÅπQ•±îπ	I%-LËÄåÅµ¡—‰ÄºÅQ’âîÄºÅ1Öëëï»($$$$%ïπ—ï…}Õ—Ö—î°MQQ}]1-}1H§($$$$%…ï—’…∏($(%•òÅµΩŸï}Ÿï…—•çÖ±±‰Ë($%•òÅ·}ΩôôÕï–ÄÙÙÄ¿Ë($$%¡ÖÕÃ($%ï±ÕîËÄåÅÖ±•ù∏Åâ‰Å‡µÖ·•Õ¯($$%•òÅ·}ΩôôÕï–Ä¯Ä¿Ë($$$%·}ΩôôÕï–Ä¥ÙÅµΩŸï}Õ¡ïïê($$%ï±ÕîË($$$%·}ΩôôÕï–Ä¨ÙÅµΩŸï}Õ¡ïïê($$($%•òÅÕ—Ö—îÄÙÙÅMQQ}]1-}1HË($$%9%4π…ïÕ’µî†§($$($%¡ΩÕ•—•Ω∏π‡ÄÙÅ‡Ä¨Å·}ΩôôÕï–($%¡ΩÕ•—•Ω∏π‰ÄÙÅ‰Ä¨ÅÂ}ΩôôÕï–($$($%…ï—’…∏($($åÅµΩŸîÅ°Ω…•ÈΩπ—Ö±±‰(%•òÅ·}ë•»ÄÑÙÄ¿Ë($%•òÅ·}ΩôôÕï–ÄÙÙÄ¿Ë($$%•òÅ•Õ}ÕΩ±•ë}çï±∞°·§Ä¨Å·}ë•»∞ÅÂ§§Ë($$$%·}ë•»ÄÙÄ¿($$$%•òÅ9%4πÖπ•µ}Õ¡ïïêÄÑÙÄ¿Ë($$$$%9%4π¡Ö’Õî†§(%ï±ÕîË($$åÅÕ—Ω¿ÅÖπ•µÖ—•Ω∏Ä¥Å≠ï‰Ä¥Å•Õ∏ù–Å¡…ïÕÕïë¯($$($%•òÅÕ—Ö—îÄÙÙÅMQQ}%1Ë($$%¡ÖÕÃ($%ï±ÕîË($$%•òÅ9%4πÖπ•µ}Õ¡ïïêÄ¯Ä¿Ë($$$%9%4π¡Ö’Õî†§($$$%•òÅÕ—Ö—îÄÙÙÅMQQ}]1-}1==HË($$$$%›Ö±≠}—Ω}•ë±ï}ëï±Ö‰ÄÙÄ¿($$%ï±ÕîË($$$%•òÅÕ—Ö—îÄÙÙÅMQQ}]1-}1==HË($$$$%•òÅ›Ö±≠}—Ω}•ë±ï}ëï±Ö‰ÄÅ›Ö±≠}—Ω}•ë±ï}ëï±ÖÂ}5`Ë($$$$$%›Ö±≠}—Ω}•ë±ï}ëï±Ö‰Ä¨ÙÄƒ($$$$%ï±ÕîË($$$$$%›Ö±≠}—Ω}•ë±ï}ëï±Ö‰ÄÙÄ¿Ä($$$$$%ïπ—ï…}Õ—Ö—î°MQQ}%1§ÄåÅïπ—ï»Å—°îÅÕ—Ö—îÅÖô—ï»Åëï±ÖÂ¯($(%•òÅ·}ë•»ÄÑÙÄ¿Ë($%·}ΩôôÕï–Ä¨ÙÅ·}ë•»Ä®ÅµΩŸï}Õ¡ïïê($%•Õ}µΩŸ•πúÄÙÅ—…’î($$($%•òÅÂ}ΩôôÕï–ÄÙÙÄ¿Ë($$%¡ÖÕÃ($%ï±ÕîËÄåÅÖ±•ù∏Åâ‰Å‰µÖ·•Õ¯($$%•òÅÂ}ΩôôÕï–Ä¯Ä¿Ë($$$%Â}ΩôôÕï–Ä¥ÙÅµΩŸï}Õ¡ïïê($$%ï±ÕîË($$$%Â}ΩôôÕï–Ä¨ÙÅµΩŸï}Õ¡ïïê($$($$åÅç°ïç¨Å•òÅ°Ö»Åç…ΩÕÃÅ—°îÅâΩ…ëï…¯($%ŸÖ»Åç…ΩÕÕ}çï±±}âΩ…ëï»ÈâΩΩ∞ÄÙÅôÖ±Õî($%•òÅ·}ë•»Ä¯Ä¿Ë($$%•òÅ·}ΩôôÕï–Ä¯Ä‡Ë($$$%·}ΩôôÕï–ÄÙÄ¥ÿ($$$%ç…ΩÕÕ}çï±±}âΩ…ëï»ÄÙÅ—…’î($%ï±ÕîË($$%•òÅ·}ΩôôÕï–ÄÄ¥‡Ë($$$%·}ΩôôÕï–ÄÙÄÿ($$$%ç…ΩÕÕ}çï±±}âΩ…ëï»ÄÙÅ—…’î($$($%•òÅç…ΩÕÕ}çï±±}âΩ…ëï»Ë($$%·§Ä¨ÙÅ·}ë•»($$%‡Ä¨ÙÅπ	Ω·}\Ä®Å·}ë•»($$%’¡ëÖ—ï}çï±±}•πôº†§($$($$$åÅÕ—Ö…–ÅôÖ±±•πù¯Å•òÅ›îÅµΩŸîÅ°Ω…•ÈΩπ—Ö±±Â¯ÅÖπêÅ—°ï…îùÃÅπºÅÕ±Ω•êÅô±ΩΩ»Å’πëï…ôïï–Ä¥ÅÕ—Ö—»ÅôÖ±±•πù¯($$%ŸÖ»ÅçÖπ}ôÖ±∞ÈâΩΩ∞ÄÙÅôÖ±Õî($$%•òÅç’……ïπ—}çï±∞Ä¯ÅπQ•±îπA%PË($$$%çÖπ}ôÖ±∞ÄÙÅôÖ±Õî($$%ï±ÕîË($$$%ŸÖ»Åâï±Ω›}çï±∞È•π–ÄÙÅπ5πI%mÂ§Ä¨Ä≈um·•t($$$%•òÅâï±Ω›}çï±∞ÄÅπQ•±îπ1HÅΩ»Åç’……ïπ—}çï±∞ÄÙÙÅπQ•±îπQI@Ë($$$$%çÖπ}ôÖ±∞ÄÙÅ—…’î($$$($$%•òÅçÖπ}ôÖ±∞Ë($$$%Â}ΩôôÕï–Ä¨ÙÅµΩŸï}Õ¡ïïêÄåÄ¸¸Ä»ÅΩ»ÄƒÄ¸¸¸($$$%ïπ—ï…}Õ—Ö—î°MQQ}11%9§ÄåÅïπ—ï»Å•òÅπΩ–Å•∏Å—°îÅÕ—Ö—ï¯($$%ï±ÕîË($$$%•òÅç’……ïπ—}çï±∞ÄÙÙÅπQ•±îπQU	Ë($$$$$åÅù…ÖàÅ—’âï¯($$$$%•òÅÕ—Ö—îÄÑÙÅMQQ}]1-}QU	Ë($$$$$%ïπ—ï…}Õ—Ö—î°MQQ}]1-}QU	§ÄåÅïπ—ï»Å•òÅπΩ–Å•∏Å—°îÅÕ—Ö—ï¯($$$%ï±ÕîË($$$$$åÅ›Ö±¨Åô±ΩΩ»($$$$%•òÅÕ—Ö—îÄÑÙÅMQQ}]1-}1==HË($$$$$%ïπ—ï…}Õ—Ö—î°MQQ}]1-}1==H§ÄåÅïπ—ï»Å•òÅπΩ–Å•∏Å—°îÅÕ—Ö—ï¯($(%•òÅ•Õ}µΩŸ•πúË($%•òÅÕ—Ö—îÄÙÙÅMQQ}%1ÅΩ»ÅÕ—Ö—îÄÙÙÅMQQ}]1-}1HË($$%ïπ—ï…}Õ—Ö—î°MQQ}]1-}1==H§ÄåÅïπ—ï»Å•òÅπΩ–Å•∏Å—°îÅÕ—Ö—ï¯($%ï±ÕîË($$%9%4π…ïÕ’µî†§ÄåÅ¡±Ö‰ÅÖπ•µÖ—•Ω∏Å•òÄ¥Å•∏Å—°îÅÕ—Ö—ï¯($(%¡ΩÕ•—•Ω∏π‡ÄÙÅ‡Ä¨Å·}ΩôôÕï–(%¡ΩÕ•—•Ω∏π‰ÄÙÅ‰Ä¨ÅÂ}ΩôôÕï–((åÄ¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥(åÉB{B«FB√B«B˚FBÎB¿ÉBˇB√B”B◊B˜B„F<(åÄ¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥)ô’πåÅ¡…ΩçïÕÕ}ôÖ±±•πú°ëï±—ÑËÅô±ΩÖ–§Ä¥¯ÅŸΩ•êË(%Â}ΩôôÕï–Ä¨ÙÅôÖ±±}Õ¡ïïê((%•òÅ·}ΩôôÕï–ÄÙÙÄ¿Ë($%¡ÖÕÃ(%ï±ÕîË($%•òÅ·}ΩôôÕï–Ä¯Ä¿Ë($$%·}ΩôôÕï–Ä¥ÙÅµΩŸï}Õ¡ïïê($%ï±ÕîË($$%·}ΩôôÕï–Ä¨ÙÅµΩŸï}Õ¡ïïê((%•òÅÂ}ΩôôÕï–ÄÙÙÅπ	Ω·}\Ë($%Â§Ä¨ÙÄƒ($%‰Ä¨ÙÅπ	Ω·}\($%Â}ΩôôÕï–ÄÙÄ¿($%’¡ëÖ—ï}çï±±}•πôº†§($$($%•òÅç’……ïπ—}çï±∞ÄÙÙÅπQ•±îπQU	ËÄåÅù…ÖàÅ—’âï¯($$%ïπ—ï…}Õ—Ö—î°MQQ}]1-}QU	§($$%•òÅ·}ë•»ÄÙÙÄ¿Ë($$$%9%4π¡Ö’Õî†§($%ï±ÕîË($$%•òÅç’……ïπ—}çï±∞ÄÙÙÅπQ•±îπQI@Ë($$$%•òÅ¡±ÖÂÖâ±îË($$$$%ŸÖ»Åâï±Ω›}çï±∞È•π–ÄÙÅπ5πI%mÂ§Ä¨Ä≈um·•t($$$$%•òÅâï±Ω›}çï±∞Ä¯ÅπQ•±îπQU	ËÄåÅ1HÄ†Ã§∞Å	I%-LÄ†–§∞ÅM=1%Ä†‘§ÉäPÉB˚BˇB˚FB¿($$$$$%•òÅ·}ë•»ÄÙÙÄ¿Ë($$$$$$%ïπ—ï…}Õ—Ö—î°MQQ}%1§($$$$$%ï±ÕîË($$$$$$%ïπ—ï…}Õ—Ö—î°MQQ}]1-}1==H§($$$%ï±ÕîË($$$$$åÅïπ—ï»ÅQ…Ö¡¡ïêÅÕ—Ö—ï¯($$$$%ïπ—ï…}Õ—Ö—î°MQQ}QIAA§($$$$%π5πI%mÂ•um·•tÄÙÅπQ•±îπM=1%($$$$%±ΩÖê†â…ïÃËºΩMI%AQLΩ!IQHΩ	Ω–πùêà§πµÖ…≠}ë•…—‰†§($$$$%•òÄÖ¡±ÖÂÖâ±îËÄåÅ	=PÅçÖÕîÄ¥Å•òÅ°ÖÃÅùΩ±ë¯Å•∏Å°•ÃÅ¡ΩÕ≠ï–($$$$$%•òÅÕï±òπùï–†âùΩ±ë}¡Ωç≠ï–à§ÄÙÙÄƒË($$$$$$%ŸÖ»Åπï›}Ω±ë}¡ΩÕ}•πëï‡ÈYïç—Ω»…§ÄÙÅYïç—Ω»…§πiI<($$$$$$%πï›}Ω±ë}¡ΩÕ}•πëï‡π‡ÄÙÅ·§($$$$$$%πï›}Ω±ë}¡ΩÕ}•πëï‡π‰ÄÙÅÂ§Ä¥Äƒ($$$$$$%Õï±òπÕï–†âùΩ±ë}¡Ωç≠ï–à∞Ä¿§($$$$$$%π5π=1}ç…ïÖ—î°πï›}Ω±ë}¡ΩÕ}•πëï‡§($$$$$$($$%ï±ÕîË($$$%ŸÖ»Åâï±Ω›}çï±∞È•π–ÄÙÅπ5πI%mÂ§Ä¨Ä≈um·•t($$$%•òÅâï±Ω›}çï±∞Ä¯ÅπQ•±îπQU	ËÄåÅ1HÄ†Ã§∞Å	I%-LÄ†–§∞ÅM=1%Ä†‘§ÉäPÉB˚BˇB˚FB¿($$$$%•òÅ·}ë•»ÄÙÙÄ¿Ë($$$$$%ïπ—ï…}Õ—Ö—î°MQQ}%1§($$$$%ï±ÕîË($$$$$%ïπ—ï…}Õ—Ö—î°MQQ}]1-}1==H§($$$%ï±ÕîË($$$$%¡ÖÕÃÄåÅçΩπ—•π’îÄ¥ÅôÖ±±•πù¯((%¡ΩÕ•—•Ω∏π‡ÄÙÅ‡Ä¨Å·}ΩôôÕï–(%¡ΩÕ•—•Ω∏π‰ÄÙÅ‰Ä¨ÅÂ}ΩôôÕï–

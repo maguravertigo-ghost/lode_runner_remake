@@ -1,5 +1,5 @@
 ## Base class for all of Characters
-class_name Bot_class
+class_name BotActor
 extends Character_class
 
 # params~
@@ -50,7 +50,7 @@ func _process(delta: float) -> void:
 				if get_cell_val == G.EMPTY_CELL:
 					is_empty_cell = true
 					G.GAME.GRID[yi][xi] = G.Tile.BRICKS
-					Bot_class.mark_dirty()
+					mark_dirty()
 					var new_position_vec:Vector2i = G.GAME.get_position_from_GRID_indexes(respawn_inex_vec)
 					setup(new_position_vec.x, new_position_vec.y, respawn_inex_vec.x, respawn_inex_vec.y)
 					enter_state(STATE_RESPAWN)
