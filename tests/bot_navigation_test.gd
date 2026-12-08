@@ -49,7 +49,7 @@ func _initialize() -> void:
 	check(game.request_bot_step(second, target), "Next queued bot should receive the released cell")
 	game.clear_bot_step(second)
 	G.GAME = game
-	second.position = Vector2(24, 8)
+	second.position = Vector2(22, 8)
 	check(first.blocking_bot(Vector2(1, 0)) == second, "Bots must not enter an occupied body")
 	first.position = Vector2(9, 8)
 	check(first.blocking_bot(Vector2(-1, 0)) == null, "Overlapping bots must be allowed to separate")
@@ -134,6 +134,7 @@ func _initialize() -> void:
 	var camera:CAMERA_class = CAMERA_class.new()
 	G.CAM = camera
 	game.Secret_Ladder_index_vec = Vector2i(5, 3)
+	game.PATH_GRID[0][5] = G.Tile.SOLID
 	game.exit_ladder_step_seconds = 0.1
 	game.Operate_with_WIN_LADDER()
 	check(game.exit_revealing and not game.exit_ready, "Exit must start as a reveal, not appear instantly")
@@ -141,8 +142,27 @@ func _initialize() -> void:
 	check(game.GRID[3][5] == G.Tile.LADDER and game.GRID[2][5] == G.EMPTY_CELL, "The bottom rung must appear first")
 	game.update_exit_ladder(0.4)
 	check(game.exit_ready and game.GRID[0][5] == G.Tile.LADDER, "Exit should include the room's top row")
-	check(game.PATH_GRID[0][5] == G.Tile.LADDER, "Bots must be able to use the revealed exit ladder")
-	check(camera.get_child_count() == 5 and camera.get_child(4).position.y == -G.Box_hW, "The final rung must be above the room")
+	check(game.PATH_GRID[1][5] == G.Tile.LADDER, "Bots must be able to use the visible exit ladder")
+	check(game.PATH_GRID[0][5] == G.Tile.SOLID, "Bots must not path into the hidden top row")
+	check(camera.get_child_count() == 4 and camera.get_child(3).position.y == G.Box_hW, "The final rung must be in the hidden top row")
+	camera.W = 320
+	camera.H = 176
+	camera.configure_room_bounds()
+	check(camera.T_bound == -G.Box_W, "Camera must stay below the hidden row")
+	var hero:Hero_class = Hero_class.new()
+	hero.playable = true
+	hero.xi = 5
+	hero.yi = 1
+	check(not hero.is_solid_cell(5, 0), "The hero must be able to climb into the hidden exit row")
+	check(first.is_solid_cell(5, 0), "Bots must remain inside the visible room")
+	hero.yi = 0
+	check(not hero.is_solid_cell(4, 0), "The hero must be able to step sideways in the hidden row")
+	hero.blocked_held_direction = 1
+	check(hero.filter_horizontal_input(0, 1) == 0, "A held direction must not carry the hero into a freshly dug hole")
+	check(hero.filter_horizontal_input(0, 0) == 0, "Releasing the direction should clear the lock")
+	check(hero.filter_horizontal_input(0, 1) == 1, "A fresh direction press must work after release")
+	hero.ANIM.free()
+	hero.free()
 	game.finish_level_exit()
 	check(game.level_completed, "Exit completion should activate the placeholder once")
 	G.CAM = null

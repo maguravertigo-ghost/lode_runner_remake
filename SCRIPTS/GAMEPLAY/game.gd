@@ -19,6 +19,8 @@ signal level_exit_reached(level:int)
 var LEVEL:int = 1
 var room_origin:Vector2i = Vector2i.ZERO # TileMap coordinates of the upper-left wall
 var room_size:Vector2i = Vector2i.ZERO
+# Row 0 is the hidden headroom above the visible room (TileMap y = -1).
+var visible_top_row:int = 1
 
 var LIVES:int = 99
 var GOLD_TOTAL:int = 0
@@ -93,7 +95,9 @@ func _ready() -> void:
 	# The concealed exit does not become a ladder until it is revealed.
 	for row in G.Rows:
 		for column in G.Columns:
-			if PATH_GRID[row][column] == G.Tile.WIN_LADDER:
+			if row < visible_top_row:
+				PATH_GRID[row][column] = G.Tile.SOLID
+			elif PATH_GRID[row][column] == G.Tile.WIN_LADDER:
 				PATH_GRID[row][column] = G.EMPTY_CELL
 	
 	G.GAME.update_hud(LIVES, 0, GOLD_TOTAL, BOT_TOTAL)
@@ -170,7 +174,7 @@ func request_bot_step(bot:Bot_class, target:Vector2i) -> bool:
 	for other:Bot_class in BOTS_ARR:
 		if not is_instance_valid(other) or other == bot or other.state == Character_class.STATE_DIE or other.state == Character_class.STATE_RESPAWN:
 			continue
-		if absf(other.position.x - target_center.x) < G.Box_W and absf(other.position.y - target_center.y) < G.Box_W:
+		if absf(other.position.x - target_center.x) < G.BOT_COLLISION_SIZE and absf(other.position.y - target_center.y) < G.BOT_COLLISION_SIZE:
 			return false
 	bot_step_claims[target] = bot
 	return true
@@ -558,7 +562,9 @@ func update_exit_ladder(delta:float) -> void:
 		ladder.Body.play("win_ladder")
 		if exit_next_row >= 0:
 			GRID[cell.y][cell.x] = G.Tile.LADDER
-			PATH_GRID[cell.y][cell.x] = G.Tile.LADDER
+			# The off-screen headroom remains outside bot route planning.
+			if cell.y >= visible_top_row:
+				PATH_GRID[cell.y][cell.x] = G.Tile.LADDER
 			bot_pathfinder.distances.clear()
 			# Characters already standing on the revealed tile must see it too.
 			if is_instance_valid(Player_link) and Player_link.xi == cell.x and Player_link.yi == cell.y:
@@ -568,10 +574,9 @@ func update_exit_ladder(delta:float) -> void:
 				if is_instance_valid(bot) and bot.xi == cell.x and bot.yi == cell.y:
 					bot.current_cell = G.Tile.LADDER
 					bot.current_cell_value = G.cell_value_to_String(G.Tile.LADDER)
-		else:
+		if exit_next_row == 0:
 			exit_revealing = false
 			exit_ready = true
-			G.CAM.allow_exit_view()
 		exit_next_row -= 1
 
 func finish_level_exit() -> void:

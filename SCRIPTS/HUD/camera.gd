@@ -71,13 +71,11 @@ func _ready() -> void:
 func configure_room_bounds() -> void:
 	# Room coordinates are normalized to the detected upper-left corner.
 	L_bound = 0
-	T_bound = 0
+	# Keep the hidden headroom row above the camera's fixed ceiling.
+	var top_row:int = G.GAME.visible_top_row if is_instance_valid(G.GAME) else 1
+	T_bound = -top_row * G.Box_W
 	R_bound = mini(0, W - G.Columns * G.Box_W)
-	B_bound = mini(0, H - G.Rows * G.Box_W)
-
-func allow_exit_view() -> void:
-	# The extra visual rung and hero's feet are one cell above the room.
-	T_bound = G.Box_W
+	B_bound = mini(T_bound, H - G.Rows * G.Box_W)
 
 func update_Dead_Zone() -> void:
 	L_shelf = position.x + hW - x_Radius

@@ -14,6 +14,10 @@ static var ROUND_ONE:int = 1.0
 static var Columns:int = 40
 static var Rows:int = 15
 
+# Bot bodies may overlap by two pixels, while the player still stands on
+# a trapped bot using the full cell as support.
+const BOT_COLLISION_SIZE:int = 14
+
 static var Box_W:int = 16
 static var Box_hW:int = Box_W / 2
 

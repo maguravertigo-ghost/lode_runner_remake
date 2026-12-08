@@ -57,7 +57,7 @@ func bot_blocks_cell(cell:Vector2i) -> bool:
 			continue
 		if other.state == STATE_DIE or other.state == STATE_RESPAWN:
 			continue
-		if absf(other.position.x - center.x) < G.Box_W and absf(other.position.y - center.y) < G.Box_W:
+		if absf(other.position.x - center.x) < G.BOT_COLLISION_SIZE and absf(other.position.y - center.y) < G.BOT_COLLISION_SIZE:
 			return true
 	# A player standing on the bot's head also blocks its ascent.
 	if is_instance_valid(G.Player):
@@ -65,25 +65,24 @@ func bot_blocks_cell(cell:Vector2i) -> bool:
 			return true
 	return false
 
-func escape_cell_open(cell:Vector2i) -> bool:
+func escape_tile_open(cell:Vector2i) -> bool:
 	if cell.x < 0 or cell.x >= G.Columns or cell.y < 0 or cell.y >= G.Rows:
 		return false
 	var tile:int = G.GAME.GRID[cell.y][cell.x]
-	return tile != G.Tile.BRICKS and tile != G.Tile.SOLID and tile != G.Tile.PIT and not bot_blocks_cell(cell)
+	return tile != G.Tile.BRICKS and tile != G.Tile.SOLID and tile != G.Tile.PIT
+
+func escape_cell_open(cell:Vector2i) -> bool:
+	return escape_tile_open(cell) and not bot_blocks_cell(cell)
 
 func choose_escape_direction() -> int:
-	var preferred:int = 1
-	if is_instance_valid(G.Player) and G.Player.position.x < position.x:
-		preferred = -1
-	# Prefer firm ground, but allow a neighbouring hole when no firm exit exists.
-	for require_support:bool in [true, false]:
-		for direction:int in [preferred, -preferred]:
-			var side:Vector2i = Vector2i(xi + direction, yi - 1)
-			if not escape_cell_open(side):
-				continue
-			var below:int = G.GAME.GRID[yi][side.x]
-			if not require_support or below >= G.Tile.LADDER:
-				return direction
+	var preferred:int = -1 if Body.scale.x > 0 else 1
+	if is_instance_valid(G.Player) and G.Player.position.x != position.x:
+		preferred = -1 if G.Player.position.x < position.x else 1
+	# Prefer the player's side even if there is a hole below. If a bot is
+	# currently there, keep this direction and wait instead of going away.
+	for direction:int in [preferred, -preferred]:
+		if escape_tile_open(Vector2i(xi + direction, yi - 1)):
+			return direction
 	return 0
 
 func process_trap_escape(delta:float) -> void:
@@ -178,8 +177,8 @@ func blocking_bot(direction:Vector2) -> Bot_class:
 				continue
 		var now:Vector2 = position - other.position
 		var next:Vector2 = next_position - other.position
-		var overlap_now:float = maxf(0.0, G.Box_W - absf(now.x)) * maxf(0.0, G.Box_W - absf(now.y))
-		var overlap_next:float = maxf(0.0, G.Box_W - absf(next.x)) * maxf(0.0, G.Box_W - absf(next.y))
+		var overlap_now:float = maxf(0.0, G.BOT_COLLISION_SIZE - absf(now.x)) * maxf(0.0, G.BOT_COLLISION_SIZE - absf(now.y))
+		var overlap_next:float = maxf(0.0, G.BOT_COLLISION_SIZE - absf(next.x)) * maxf(0.0, G.BOT_COLLISION_SIZE - absf(next.y))
 		# Only permit an already-overlapping pair to move apart. Never begin
 		# an overlap, including perpendicular movement at a ladder entrance.
 		if overlap_next > 0.0 and (overlap_now == 0.0 or overlap_next >= overlap_now):

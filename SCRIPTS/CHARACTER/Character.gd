@@ -112,6 +112,12 @@ func update_cell_info() -> void:
 func is_solid_cell(cell_xi: int, cell_yi: int) -> bool:
 	if cell_xi < 0 or cell_xi >= G.Columns or cell_yi < 0 or cell_yi >= G.Rows:
 		return true
+	if cell_yi < G.GAME.visible_top_row:
+		# Only the hero may enter the hidden row, and only through the
+		# revealed exit. Once there, side movement is allowed for testing.
+		var through_exit:bool = playable and G.GAME.exit_ready and (cell_xi == G.GAME.Secret_Ladder_index_vec.x or yi < G.GAME.visible_top_row)
+		if not through_exit:
+			return true
 	var cell_val = G.GAME.GRID[cell_yi][cell_xi]
 	return cell_val > G.Tile.LADDER and cell_val < G.Tile.HERO   # BRICKS (4), SOLID (5) — твёрдые
 
