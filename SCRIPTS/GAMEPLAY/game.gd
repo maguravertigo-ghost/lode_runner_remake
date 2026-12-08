@@ -75,6 +75,15 @@ func _process(delta: float) -> void:
 			HOLES_ARR.remove_at(index)
 			counter.free()
 
+func cell_from_position(pos:Vector2) -> Vector2i:
+	return Vector2i(floori(pos.x / G.Box_W), floori(pos.y / G.Box_W))
+
+func trapped_bot_at(cell:Vector2i) -> bool:
+	for bot:Bot_class in BOTS_ARR:
+		if is_instance_valid(bot) and bot.state == Character_class.STATE_TRAPPED and cell_from_position(bot.position) == cell:
+			return true
+	return false
+
 func bot_stands_on_brick(cell:Vector2i) -> bool:
 	var brick_center:Vector2 = get_position_from_GRID_indexes(cell)
 	for bot:Bot_class in BOTS_ARR:
@@ -319,32 +328,21 @@ func Regen_Hole_in_the_floor(param_Index_vec:Vector2i) -> void:
 	Regen_Hole_Object.object_destroyed.connect(build_Bricks_in_the_floor.bind(param_Index_vec))
 
 func build_Bricks_in_the_floor(param_Index_vec:Vector2i) -> void:
-	#cclear tiles~
 	Stage_TILES.erase_cell(param_Index_vec)
-	
-	# check if BOT - is inside brick~
-	var cell_value:int = GRID[param_Index_vec.y][param_Index_vec.x]
-	#prints("INSIDE - CHECK~ cell_value = ", Tile_names[cell_value])
-	for BOT_link:Bot_class in BOTS_ARR:
-		if BOT_link != null:
-			if BOT_link.state == Character_class.STATE_TRAPPED: # if inside the trap~
-				#if cell_value == G.Tile.TRAP:
-					#prints("INSIDE - CHECK~ cell_value == G.Tile.TRAP")
-				if BOT_link.xi == param_Index_vec.x:
-					if BOT_link.yi == param_Index_vec.y:
-						prints("WAS CAUGHT")
-						BOT_link.enter_state(BOT_link.STATE_DIE)
-						BOT_link.is_empty_cell = false
-						GRID[param_Index_vec.y][param_Index_vec.x] = G.Tile.SOLID # tricky move~ we place ther a solid block - to prevent dissolving
-						Stage_TILES.set_cell(param_Index_vec, 0, Vector2i(G.Tile.BRICKS, 0))
-						BOT_link.update_cell_info()
-						return
-	
-	# check if player is inside the trap~
-	
 	GRID[param_Index_vec.y][param_Index_vec.x] = G.Tile.BRICKS
 	Stage_TILES.set_cell(param_Index_vec, 0, Vector2i(G.Tile.BRICKS, 0))
-	
+
+	# During escape xi/yi still refer to the original hole. Use the actual
+	# center instead, including for bots that entered by another route.
+	for bot:Bot_class in BOTS_ARR:
+		if not is_instance_valid(bot) or bot.state == Character_class.STATE_DIE or bot.state == Character_class.STATE_RESPAWN:
+			continue
+		if cell_from_position(bot.position) == param_Index_vec:
+			bot.enter_state(bot.STATE_DIE)
+			bot.is_empty_cell = false
+
+	# Player death and restarting the round are not implemented yet.
+
 
 func Operate_with_WIN_LADDER() -> void:
 	var xi_index:int = Secret_Ladder_index_vec.x

@@ -369,6 +369,16 @@ func move(delta: float) -> void:
 # Обработка падения
 # ------------------------------------------------
 func process_falling(delta: float) -> void:
+	# A trapped bot is a temporary floor. This also catches a character that
+	# had already begun to fall when the bot landed in the hole.
+	if y_offset >= 0 and G.GAME.trapped_bot_at(Vector2i(xi, yi + 1)):
+		y_offset = 0
+		position.y = y
+		if x_dir == 0:
+			enter_state(STATE_IDLE)
+		else:
+			enter_state(STATE_WALK_FLOOR)
+		return
 	y_offset += fall_speed
 
 	if x_offset == 0:

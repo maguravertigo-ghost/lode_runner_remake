@@ -37,6 +37,10 @@ func bot_blocks_cell(cell:Vector2i) -> bool:
 			continue
 		if absf(other.position.x - center.x) < G.Box_W and absf(other.position.y - center.y) < G.Box_W:
 			return true
+	# A player standing on the bot's head also blocks its ascent.
+	if is_instance_valid(G.Player):
+		if absf(G.Player.position.x - center.x) < G.Box_W and absf(G.Player.position.y - center.y) < G.Box_W:
+			return true
 	return false
 
 func escape_cell_open(cell:Vector2i) -> bool:
@@ -73,7 +77,7 @@ func process_trap_escape(delta:float) -> void:
 			escape_timer += delta
 			while escape_timer >= maxf(trapped_shake_step_seconds, 0.001) and shake_step < 10:
 				escape_timer -= maxf(trapped_shake_step_seconds, 0.001)
-				var magnitude:int = 2 if shake_step < 2 else 4
+				var magnitude:int = 1 if shake_step < 2 else 2
 				x_offset = magnitude if shake_step % 2 == 0 else -magnitude
 				shake_step += 1
 			position.x = x + x_offset
@@ -96,6 +100,10 @@ func process_trap_escape(delta:float) -> void:
 				escape_timer -= maxf(escape_pixel_seconds, 0.001)
 				y_offset -= 1
 			position.y = y + y_offset
+			# Release the temporary support as soon as the bot's center leaves
+			# the hole, rather than keeping the hole occupied until step-out ends.
+			if G.GAME.cell_from_position(position) != Vector2i(xi, yi) and G.GAME.GRID[yi][xi] == G.Tile.SOLID:
+				G.GAME.GRID[yi][xi] = G.Tile.TRAP
 			if y_offset <= -G.Box_W:
 				escape_timer = 0.0
 				escape_phase = EscapePhase.STEP_OUT
@@ -115,7 +123,9 @@ func process_trap_escape(delta:float) -> void:
 				x_offset += escape_direction
 			position.x = x + x_offset
 			if absi(x_offset) >= G.Box_W:
-				G.GAME.GRID[yi][xi] = G.Tile.TRAP
+				# The old hole may already have regenerated while we stepped out.
+				if G.GAME.GRID[yi][xi] == G.Tile.SOLID:
+					G.GAME.GRID[yi][xi] = G.Tile.TRAP
 				xi += escape_direction
 				yi -= 1
 				x += escape_direction * G.Box_W
@@ -163,7 +173,6 @@ func _process(delta: float) -> void:
 				var get_cell_val:int = G.GAME.GRID[0][random_xi]
 				if get_cell_val == G.EMPTY_CELL:
 					is_empty_cell = true
-					G.GAME.GRID[yi][xi] = G.Tile.BRICKS
 					var new_position_vec:Vector2i = G.GAME.get_position_from_GRID_indexes(respawn_inex_vec)
 					setup(new_position_vec.x, new_position_vec.y, respawn_inex_vec.x, respawn_inex_vec.y)
 					enter_state(STATE_RESPAWN)
