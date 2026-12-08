@@ -233,56 +233,58 @@ func create_Object(param_Index_vec:Vector2i) -> Object_class:
 	return Object_link
 
 func GOLD_create(param_Index_vec:Vector2i) -> void:
-	var Gold_object:Object_class = create_Object(param_Index_vec)
-	Gold_object.Body.play("gold")
-	
-	GOLD_ARR.push_back(Gold_object)
-	
+	# Unlike level markers, dropped gold must not erase a ladder, tube or
+	# other terrain from the TileMap beneath it.
+	var gold_object:Object_class = G.Object_SRC.instantiate()
+	gold_object.position = get_position_from_GRID_indexes(param_Index_vec)
+	G.CAM.add_child(gold_object)
+	gold_object.Body.play("gold")
+	GOLD_ARR.push_back(gold_object)
 	GOLD_GRID[param_Index_vec.y][param_Index_vec.x] = G.Tile.GOLD
 
 func GOLD_get(param_Character:Character_class, param_Index_vec:Vector2i) -> void:
-	var gold_grid_cell_value:int = GOLD_GRID[param_Index_vec.y][param_Index_vec.x]
-	if gold_grid_cell_value != G.Tile.GOLD:
+	if param_Index_vec.x < 0 or param_Index_vec.x >= G.Columns or param_Index_vec.y < 0 or param_Index_vec.y >= G.Rows:
 		return
-	
-	# in gold cell~ now - (then) find gold object in array~
-	var find_index:int = -1
-	var x_pos:int = param_Index_vec.x * G.Box_W + G.Box_hW
-	var y_pos:int = param_Index_vec.y * G.Box_W + G.Box_hW
-	
-	for index:int in GOLD_ARR.size():
-		if find_index == -1:
-			var Gold_object:Object_class = GOLD_ARR[index]
-			if Gold_object.position.x == x_pos:
-				if Gold_object.position.y == y_pos:
-					find_index = index
-	
-	
-	var Gold_object:Object_class = GOLD_ARR[find_index]
-	GOLD_ARR.erase(Gold_object)
-	Gold_object.queue_free()
-	
+	if GOLD_GRID[param_Index_vec.y][param_Index_vec.x] != G.Tile.GOLD:
+		return
+	if not param_Character.playable:
+		var bot:Bot_class = param_Character as Bot_class
+		if bot == null or bot.gold_pocket != 0 or bot.state == Character_class.STATE_TRAPPED or bot.state == Character_class.STATE_DIE or bot.state == Character_class.STATE_RESPAWN:
+			return
+
+	var cell_position:Vector2 = get_position_from_GRID_indexes(param_Index_vec)
+	var gold_object:Object_class = null
+	for candidate:Object_class in GOLD_ARR:
+		if is_instance_valid(candidate) and candidate.position == cell_position:
+			gold_object = candidate
+			break
+	if gold_object == null:
+		return
+
+	GOLD_ARR.erase(gold_object)
+	gold_object.queue_free()
 	GOLD_GRID[param_Index_vec.y][param_Index_vec.x] = 0
-	
-	var get_EFF_Object:Object_class = G.Object_SRC.instantiate()
-	get_EFF_Object._init(true)
-	get_EFF_Object.position = get_position_from_GRID_indexes(param_Index_vec)
-	get_EFF_Object.Body.play("gold_get")
-	
-	G.CAM.add_child(get_EFF_Object)
-	
-	# define if it's player`
+	# Several bots can drop gold into the same cell. Keep the grid marker
+	# until the last piece has been collected.
+	for candidate:Object_class in GOLD_ARR:
+		if is_instance_valid(candidate) and candidate.position == cell_position:
+			GOLD_GRID[param_Index_vec.y][param_Index_vec.x] = G.Tile.GOLD
+			break
+
+	var effect:Object_class = G.Object_SRC.instantiate()
+	effect._init(true)
+	effect.position = cell_position
+	G.CAM.add_child(effect)
+	effect.Body.play("gold_get")
+
 	if param_Character.playable:
-		# P1
-		var Hero_link:Hero_class = (param_Character as Hero_class)
-		Hero_link.GOLD_collected += 1
-		if Hero_link.GOLD_collected == GOLD_TOTAL:
+		var hero:Hero_class = param_Character as Hero_class
+		hero.GOLD_collected += 1
+		if hero.GOLD_collected == GOLD_TOTAL:
 			Operate_with_WIN_LADDER()
-		
-		update_hud(LIVES, Hero_link.GOLD_collected, GOLD_TOTAL, BOT_TOTAL)
+		update_hud(LIVES, hero.GOLD_collected, GOLD_TOTAL, BOT_TOTAL)
 	else:
-		# BOT~ get gold in his pocket~
-		pass
+		(param_Character as Bot_class).gold_pocket = 1
 
 func Make_Hole_in_the_floor(param_Index_vec:Vector2i) -> void:
 	if dissolving_holes.has(param_Index_vec) or bot_stands_on_brick(param_Index_vec):

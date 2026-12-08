@@ -188,6 +188,11 @@ func _process(delta: float) -> void:
 					enter_state(STATE_FALLING)
 				return
 	
+	# Movement is grid-aligned but xi/yi change at the cell boundary. Wait
+	# until the visual center is reached before collecting a gold piece.
+	if x_offset == 0 and y_offset == 0 and gold_pocket == 0:
+		G.GAME.GOLD_get(self, Vector2i(xi, yi))
+
 	x_dir = G.FLAGS.RIGHT + G.FLAGS.LEFT   # -1, 0, +1
 	y_dir = G.FLAGS.DOWN + G.FLAGS.UP       # -1, 0, +1
 	
