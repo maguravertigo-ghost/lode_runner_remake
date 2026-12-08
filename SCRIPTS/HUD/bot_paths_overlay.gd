@@ -9,7 +9,7 @@ func _process(_delta:float) -> void:
 		queue_redraw()
 
 func _draw() -> void:
-	if G.CAM == null or not G.CAM.Debug_draw_grid or G.GAME == null:
+	if G.CAM == null or not G.CAM.Debug_draw_grid or G.GAME == null or not G.GAME.gameplay_active:
 		return
 	for index in G.GAME.BOTS_ARR.size():
 		var bot:Bot_class = G.GAME.BOTS_ARR[index]

@@ -273,26 +273,6 @@ func wait_for_priority_faller() -> bool:
 	# Stay aside until the falling body has passed our height or column.
 	return priority_faller.position.y < position.y + G.Box_W and absf(priority_faller.position.x - position.x) < G.Box_W * 2
 
-# Do not enter the tube bot's height while it is approaching the fall
-# column. Keeping a full cell of vertical separation lets it pass without
-# either bot moving through the other.
-func approaching_tube_traffic() -> bool:
-	if state != STATE_FALLING:
-		return false
-	for other:Bot_class in G.GAME.BOTS_ARR:
-		if not is_instance_valid(other) or other == self or other.state != STATE_WALK_TUBE:
-			continue
-		var direction:int = other.ai_direction.x
-		if direction == 0:
-			continue
-		var vertical_gap:float = other.position.y - position.y
-		if vertical_gap < G.Box_W or vertical_gap > G.Box_W * 2:
-			continue
-		var horizontal_gap:float = position.x - other.position.x
-		if absf(horizontal_gap) < G.Box_W or (absf(horizontal_gap) <= G.Box_W * 3 and horizontal_gap * direction > 0):
-			return true
-	return false
-
 # Predict the displacement made by the existing movement step.
 func intended_motion() -> Vector2:
 	if state == STATE_FALLING:
@@ -335,6 +315,8 @@ func _ready() -> void:
 	ANIM.switch(_idle)
 
 func _process(delta: float) -> void:
+	if not G.GAME.gameplay_active:
+		return
 	process_bot(delta)
 	update_gold_blink(delta)
 
@@ -547,15 +529,6 @@ func process_bot(delta: float) -> void:
 			waiting_for_bot = true
 			return
 		queue_wait_time = 0.0
-
-	# A moving tube bot gets room to pass before the faller descends into
-	# its row; the original fall and alignment resume once the path clears.
-	if approaching_tube_traffic():
-		preserve_horizontal_offset = false
-		if not waiting_for_bot:
-			ANIM.pause()
-		waiting_for_bot = true
-		return
 
 	# If diagonal centering is the only blocked component, descend vertically
 	# first, then resume centering once there is room. No overlap is permitted.

@@ -33,6 +33,8 @@ func _ready() -> void:
 	ANIM.switch(_idle)
 
 func _process(delta: float) -> void:
+	if not G.GAME.gameplay_active:
+		return
 	# A successful shot owns movement until both the animation and alignment
 	# are finished. Held direction/action keys are ignored during this state.
 	if state == STATE_SHOOT:

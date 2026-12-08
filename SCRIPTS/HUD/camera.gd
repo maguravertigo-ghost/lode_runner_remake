@@ -160,6 +160,8 @@ func update_position() -> void:
 		queue_redraw()
 #
 func _draw() -> void:
+	if not G.GAME.gameplay_active:
+		return
 	
 	if CONTROLS.Debug_draw_Holes:
 		if G.GAME.HOLES_ARR.size() > 0:

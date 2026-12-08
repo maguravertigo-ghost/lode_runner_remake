@@ -39,7 +39,7 @@ func _ready() -> void:
 	Hide_ALL_Buttons()
 	var version_label:Label = Label.new()
 	version_label.name = "VersionLabel"
-	version_label.text = "v0.2.13-dev | G: pause | C: paths | H: gold"
+	version_label.text = "v0.2.14-dev | G: pause | C: paths | H: gold"
 	VBOX_Container.add_child(version_label)
 	
 	G.GAME.Debug_Window.visible = false
@@ -79,7 +79,7 @@ func _process(_delta: float) -> void:
 	if Input.is_action_just_released("debug_hero"):
 		G.GAME.Debug_Window.visible = !G.GAME.Debug_Window.visible
 	# debug Gold~
-	if Input.is_action_just_released("debug_gold"):
+	if G.GAME.gameplay_active and Input.is_action_just_released("debug_gold"):
 		var new_Gold_pos_index:Vector2i = Vector2i.ZERO
 		new_Gold_pos_index.x = G.Player.xi
 		new_Gold_pos_index.y = G.Player.yi - 1

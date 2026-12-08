@@ -119,21 +119,15 @@ func _initialize() -> void:
 	first.position.y = 57
 	check(not second.wait_for_priority_faller(), "Side-stepping bot should resume once the faller passes")
 	game.clear_bot_step(second)
-	# The falling bot waits above the tube while a bot approaches and crosses
-	# its column; it resumes once that bot has moved past the column.
+	# Traffic further below is not a collision: gravity must keep working
+	# until the falling body actually approaches another bot.
 	first.position = Vector2(40, 24)
 	first.state = first.STATE_FALLING
-	second.position = Vector2(8, 40)
-	second.state = second.STATE_WALK_TUBE
-	second.ai_direction = Vector2i.RIGHT
-	check(first.approaching_tube_traffic(), "Faller must wait for approaching tube traffic")
-	second.position.x = 40
-	check(first.approaching_tube_traffic(), "Faller must wait while the tube bot is under it")
-	second.position.x = 57
-	check(not first.approaching_tube_traffic(), "Faller must resume after the tube bot has passed")
-	second.position.x = 8
-	second.ai_direction = Vector2i.LEFT
-	check(not first.approaching_tube_traffic(), "Traffic travelling away must not stop the faller")
+	second.position = Vector2(40, 56)
+	second.state = second.STATE_WALK_FLOOR
+	check(first.blocking_bot(Vector2(0, 1)) == null, "A distant bot must not suspend a faller in midair")
+	second.position = Vector2(40, 38)
+	check(first.blocking_bot(Vector2(0, 1)) == second, "A faller must stop at actual body contact")
 
 	# Moving up between ladder centers, the bot must reverse smoothly if
 	# the new field points down; no teleport or forced completion upward.

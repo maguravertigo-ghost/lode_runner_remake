@@ -16,6 +16,15 @@ extends Node2D
 signal victory_music_requested
 signal level_exit_reached(level:int)
 
+# Level and intermission share the same scene; no scene-tree reload.
+var gameplay_active:bool = true
+var level_objects:Node2D
+var intermission:Intermission_class
+var original_level_cells:Dictionary = {}
+var transition_rect:ColorRect
+var flow_busy:bool = false
+@export var camera_sweep_speed:float = 100.0
+
 var LEVEL:int = 1
 var room_origin:Vector2i = Vector2i.ZERO # TileMap coordinates of the upper-left wall
 var room_size:Vector2i = Vector2i.ZERO
@@ -73,6 +82,20 @@ func _ready() -> void:
 	# ~
 	G.GAME = self
 	G.CAM = CAM_link
+	gameplay_active = false
+	for cell:Vector2i in Stage_TILES.get_used_cells():
+		original_level_cells[cell] = [Stage_TILES.get_cell_source_id(cell), Stage_TILES.get_cell_atlas_coords(cell), Stage_TILES.get_cell_alternative_tile(cell)]
+	level_objects = Node2D.new()
+	level_objects.name = "LevelObjects"
+	CAM_link.add_child(level_objects)
+	transition_rect = ColorRect.new()
+	transition_rect.name = "TransitionFade"
+	transition_rect.color = Color(0, 0, 0, 0)
+	transition_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	transition_rect.z_as_relative = false
+	transition_rect.z_index = 4096
+	get_parent().call_deferred("add_child", transition_rect)
+	transition_rect.call_deferred("set_anchors_and_offsets_preset", Control.PRESET_FULL_RECT)
 	
 	# tile Names~
 	Tile_names = G.Tile.keys()
@@ -105,8 +128,11 @@ func _ready() -> void:
 		CAM_link.configure_room_bounds()
 	if GOLD_TOTAL == 0 and Secret_Ladder_index_vec.x >= 0:
 		Operate_with_WIN_LADDER()
+	call_deferred("start_camera_intro")
 
 func _process(delta: float) -> void:
+	if not gameplay_active:
+		return
 	update_exit_ladder(delta)
 	update_bot_path_pool(delta)
 	# A bot arriving while a brick is dissolving cancels the dig.
@@ -171,9 +197,6 @@ func falling_priority_blocks_step(bot:Bot_class, target:Vector2i) -> bool:
 		if target == current:
 			return true
 		if target != current + Vector2i.DOWN or target.y >= G.Rows:
-			continue
-		# A tube user already moving through has priority to clear the column.
-		if faller.approaching_tube_traffic():
 			continue
 		if GRID[target.y][target.x] == G.Tile.BRICKS or GRID[target.y][target.x] == G.Tile.SOLID or trapped_bot_at(target):
 			continue
@@ -404,7 +427,7 @@ func create_Player_Character(param_Index_vec:Vector2i) -> void:
 	Player_link.setup(Player_link.position.x, Player_link.position.y, param_Index_vec.x, param_Index_vec.y)
 	#Character_class.set_x_and_y_position(Player_link, Player_link.position.x, Player_link.position.y)
 	#Player_link.Body.play("walk_floor")
-	G.CAM.add_child(Player_link)
+	gameplay_container().add_child(Player_link)
 	
 	#G.Observe_Target = Player_link
 	
@@ -420,7 +443,7 @@ func create_BOT_Character(param_Index_vec:Vector2i) -> void:
 	
 	BOT_link.setup(BOT_link.position.x, BOT_link.position.y, param_Index_vec.x, param_Index_vec.y)
 	#BOT_link.Body.play("walk_floor")
-	G.CAM.add_child(BOT_link)
+	gameplay_container().add_child(BOT_link)
 	
 	BOTS_ARR.push_back(BOT_link)
 
@@ -429,7 +452,7 @@ func create_Object(param_Index_vec:Vector2i) -> Object_class:
 	
 	var Object_link:Object_class = G.Object_SRC.instantiate()
 	Object_link.position = get_position_from_GRID_indexes(param_Index_vec)
-	G.CAM.add_child(Object_link)
+	gameplay_container().add_child(Object_link)
 	
 	return Object_link
 
@@ -438,7 +461,7 @@ func GOLD_create(param_Index_vec:Vector2i) -> void:
 	# other terrain from the TileMap beneath it.
 	var gold_object:Object_class = G.Object_SRC.instantiate()
 	gold_object.position = get_position_from_GRID_indexes(param_Index_vec)
-	G.CAM.add_child(gold_object)
+	gameplay_container().add_child(gold_object)
 	gold_object.Body.play("gold")
 	GOLD_ARR.push_back(gold_object)
 	GOLD_GRID[param_Index_vec.y][param_Index_vec.x] = G.Tile.GOLD
@@ -475,7 +498,7 @@ func GOLD_get(param_Character:Character_class, param_Index_vec:Vector2i) -> void
 	var effect:Object_class = G.Object_SRC.instantiate()
 	effect._init(true)
 	effect.position = cell_position
-	G.CAM.add_child(effect)
+	gameplay_container().add_child(effect)
 	effect.Body.play("gold_get")
 
 	if param_Character.playable:
@@ -493,7 +516,7 @@ func Make_Hole_in_the_floor(param_Index_vec:Vector2i) -> bool:
 	var hole:Object_class = G.Object_SRC.instantiate()
 	hole._init(true)
 	hole.position = get_position_from_GRID_indexes(param_Index_vec)
-	G.CAM.add_child(hole)
+	gameplay_container().add_child(hole)
 	dissolving_holes[param_Index_vec] = hole
 	hole.object_destroyed.connect(finish_dissolving_hole.bind(param_Index_vec, hole))
 	erase_room_cell(param_Index_vec)
@@ -502,7 +525,7 @@ func Make_Hole_in_the_floor(param_Index_vec:Vector2i) -> bool:
 	var effect:Object_class = G.Object_SRC.instantiate()
 	effect._init(true)
 	effect.position = hole.position - Vector2(0, G.Box_W)
-	G.CAM.add_child(effect)
+	gameplay_container().add_child(effect)
 	effect.Body.play(Effects_ARR[randi_range(0, 2)])
 	return true
 
@@ -544,7 +567,7 @@ func Regen_Hole_in_the_floor(param_Index_vec:Vector2i) -> void:
 	var Regen_Hole_Object:Object_class = G.Object_SRC.instantiate()
 	Regen_Hole_Object._init(true)
 	Regen_Hole_Object.position = get_position_from_GRID_indexes(param_Index_vec)
-	G.CAM.add_child(Regen_Hole_Object)
+	gameplay_container().add_child(Regen_Hole_Object)
 	Regen_Hole_Object.Body.play("bricks_regen")
 	Regen_Hole_Object.object_destroyed.connect(build_Bricks_in_the_floor.bind(param_Index_vec))
 
@@ -562,7 +585,10 @@ func build_Bricks_in_the_floor(param_Index_vec:Vector2i) -> void:
 			bot.enter_state(bot.STATE_DIE)
 			bot.is_empty_cell = false
 
-	# Player death and restarting the round are not implemented yet.
+	# Brick restoration can kill the hero. Lives and the death overlay are
+	# deliberately not implemented; just rebuild the same room.
+	if is_instance_valid(Player_link) and cell_from_position(Player_link.position) == param_Index_vec and not flow_busy:
+		call_deferred("restart_level")
 
 
 func Operate_with_WIN_LADDER() -> void:
@@ -590,7 +616,7 @@ func update_exit_ladder(delta:float) -> void:
 		# Do not erase any existing terrain when placing the exit overlay.
 		var ladder:Object_class = G.Object_SRC.instantiate()
 		ladder.position = get_position_from_GRID_indexes(cell)
-		G.CAM.add_child(ladder)
+		gameplay_container().add_child(ladder)
 		ladder.Body.play("win_ladder")
 		if exit_next_row >= 0:
 			GRID[cell.y][cell.x] = G.Tile.LADDER
@@ -615,5 +641,130 @@ func finish_level_exit() -> void:
 	if level_completed:
 		return
 	level_completed = true
-	level_exit_reached.emit(LEVEL) # Placeholder for the future intermission.
-	prints("Level completed (intermission not implemented):", LEVEL)
+	level_exit_reached.emit(LEVEL)
+	if is_inside_tree() and not flow_busy:
+		call_deferred("start_intermission")
+
+
+func gameplay_container() -> Node:
+	return level_objects if is_instance_valid(level_objects) else G.CAM
+
+func fade_to(alpha:float) -> void:
+	var tween:Tween = create_tween()
+	tween.tween_property(transition_rect, "color:a", alpha, 0.45)
+	await tween.finished
+
+func start_camera_intro() -> void:
+	if not is_instance_valid(Player_link):
+		return
+	gameplay_active = false
+	CAM_link.start_position()
+	var target_x:float = CAM_link.position.x
+	var speed:float = maxf(camera_sweep_speed, 1.0)
+	var sweep:Tween = create_tween()
+	var left_time:float = maxf(absf(CAM_link.L_bound - target_x) / speed, 0.001)
+	var across_time:float = maxf(absf(CAM_link.R_bound - CAM_link.L_bound) / speed, 0.001)
+	var return_time:float = maxf(absf(target_x - CAM_link.R_bound) / speed, 0.001)
+	sweep.tween_property(CAM_link, "position:x", float(CAM_link.L_bound), left_time)
+	sweep.tween_property(CAM_link, "position:x", float(CAM_link.R_bound), across_time)
+	sweep.tween_property(CAM_link, "position:x", target_x, return_time)
+	await sweep.finished
+	CAM_link.update_Dead_Zone()
+	gameplay_active = true
+
+func start_intermission() -> void:
+	if flow_busy:
+		return
+	flow_busy = true
+	gameplay_active = false
+	var gold_count:int = Player_link.GOLD_collected
+	var bot_count:int = BOT_TOTAL
+	await fade_to(1.0)
+	Stage_TILES.hide()
+	level_objects.hide()
+	level_objects.process_mode = Node.PROCESS_MODE_DISABLED
+	var layer:TileMapLayer = CAM_link.get_node("intermission_stage")
+	CAM_link.position = Vector2(0, -G.Box_W)
+	CAM_link.queue_redraw()
+	intermission = Intermission_class.new()
+	intermission.name = "Intermission"
+	CAM_link.add_child(intermission)
+	intermission.begin(layer, gold_count, bot_count)
+	intermission.finished.connect(finish_intermission)
+	await fade_to(0.0)
+
+func finish_intermission() -> void:
+	await fade_to(1.0)
+	var layer:TileMapLayer = CAM_link.get_node("intermission_stage")
+	layer.hide()
+	intermission.restore_placeholders(layer)
+	intermission.queue_free()
+	intermission = null
+	SCORE += (Player_link.GOLD_collected + BOT_TOTAL) * 100
+	rebuild_level()
+	await fade_to(0.0)
+	flow_busy = false
+	start_camera_intro()
+
+# Rebuild the current level from its untouched editor TileMap snapshot.
+func rebuild_level() -> void:
+	for counter:Hole_delay_counter_class in HOLES_ARR:
+		counter.free()
+	HOLES_ARR.clear()
+	dissolving_holes.clear()
+	bot_step_claims.clear()
+	bot_step_requests.clear()
+	bot_step_queues.clear()
+	bot_debug_paths.clear()
+	bot_pathfinder.distances.clear()
+	bot_path_goal = Vector2i(-1, -1)
+	bot_path_cursor = 0
+	bot_path_timer = 0.0
+	for child:Node in level_objects.get_children():
+		if child is Character_class:
+			(child as Character_class).ANIM.free()
+	level_objects.free()
+	level_objects = Node2D.new()
+	level_objects.name = "LevelObjects"
+	CAM_link.add_child(level_objects)
+	Stage_TILES.clear()
+	for cell:Vector2i in original_level_cells:
+		var data:Array = original_level_cells[cell]
+		Stage_TILES.set_cell(cell, data[0], data[1], data[2])
+	Stage_TILES.show()
+	GOLD_TOTAL = 0
+	BOT_TOTAL = 0
+	Secret_Ladder_index_vec = Vector2i(-1, -1)
+	exit_revealing = false
+	exit_ready = false
+	level_completed = false
+	exit_next_row = -1
+	exit_reveal_timer = 0.0
+	Init_Stage()
+	PATH_GRID.clear()
+	for row:PackedInt32Array in GRID:
+		PATH_GRID.append(row.duplicate())
+	for row:int in G.Rows:
+		for column:int in G.Columns:
+			if row < visible_top_row:
+				PATH_GRID[row][column] = G.Tile.SOLID
+			elif PATH_GRID[row][column] == G.Tile.WIN_LADDER:
+				PATH_GRID[row][column] = G.EMPTY_CELL
+	update_hud(LIVES, 0, GOLD_TOTAL, BOT_TOTAL)
+	CAM_link.configure_room_bounds()
+	CAM_link.start_position()
+	CAM_link.queue_redraw()
+	if GOLD_TOTAL == 0 and Secret_Ladder_index_vec.x >= 0:
+		Operate_with_WIN_LADDER()
+
+
+func restart_level() -> void:
+	if flow_busy:
+		return
+	flow_busy = true
+	gameplay_active = false
+	await fade_to(1.0)
+	rebuild_level()
+	await fade_to(0.0)
+	flow_busy = false
+	start_camera_intro()
