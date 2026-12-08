@@ -69,6 +69,8 @@ var face_dir: int = 1
 var at_center: bool = true
 # Used only when a bot steps sideways to clear a falling bot's column.
 var preserve_vertical_offset:bool = false
+# Falling bots can defer horizontal centering while another bot passes.
+var preserve_horizontal_offset:bool = false
 
 var step_timer: float = 0.0
 var stop_timer: float = 0.0
@@ -397,9 +399,7 @@ func process_falling(delta: float) -> void:
 		return
 	y_offset += fall_speed
 
-	if x_offset == 0:
-		pass
-	else:
+	if x_offset != 0 and not preserve_horizontal_offset:
 		if x_offset > 0:
 			x_offset -= move_speed
 		else:

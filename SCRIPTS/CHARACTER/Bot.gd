@@ -194,6 +194,10 @@ func try_clear_falling_column(faller:Bot_class) -> bool:
 		return false
 	if state == STATE_FALLING or state == STATE_TRAPPED or state == STATE_DIE or state == STATE_RESPAWN:
 		return false
+	# A bot already travelling along a tube should keep moving through,
+	# not be forced to stop or reverse for the falling bot.
+	if state == STATE_WALK_TUBE and ai_direction.x != 0:
+		return false
 	if priority_target != Vector2i(-1, -1):
 		return priority_faller == faller
 	# A falling bot must actually be above this bot and in its column.
@@ -234,10 +238,33 @@ func wait_for_priority_faller() -> bool:
 	# Stay aside until the falling body has passed our height or column.
 	return priority_faller.position.y < position.y + G.Box_W and absf(priority_faller.position.x - position.x) < G.Box_W * 2
 
+# Do not enter the tube bot's height while it is approaching the fall
+# column. Keeping a full cell of vertical separation lets it pass without
+# either bot moving through the other.
+func approaching_tube_traffic() -> bool:
+	if state != STATE_FALLING:
+		return false
+	for other:Bot_class in G.GAME.BOTS_ARR:
+		if not is_instance_valid(other) or other == self or other.state != STATE_WALK_TUBE:
+			continue
+		var direction:int = other.ai_direction.x
+		if direction == 0:
+			continue
+		var vertical_gap:float = other.position.y - position.y
+		if vertical_gap < G.Box_W or vertical_gap > G.Box_W * 2:
+			continue
+		var horizontal_gap:float = position.x - other.position.x
+		if absf(horizontal_gap) < G.Box_W or (absf(horizontal_gap) <= G.Box_W * 3 and horizontal_gap * direction > 0):
+			return true
+	return false
+
 # Predict the displacement made by the existing movement step.
 func intended_motion() -> Vector2:
 	if state == STATE_FALLING:
-		return Vector2(-signi(x_offset) * mini(absi(x_offset), move_speed), fall_speed)
+		var align_x:int = 0
+		if not preserve_horizontal_offset:
+			align_x = -signi(x_offset) * mini(absi(x_offset), move_speed)
+		return Vector2(align_x, fall_speed)
 	# Base movement gives valid vertical movement priority over horizontal.
 	if y_dir != 0:
 		var above_or_below:int = yi + y_dir
@@ -433,8 +460,21 @@ func process_bot(delta: float) -> void:
 			return
 		queue_wait_time = 0.0
 
-	# Falling bots are not made to reverse or re-route. They wait only when
-	# another body physically occupies the space below.
+	# A moving tube bot gets room to pass before the faller descends into
+	# its row; the original fall and alignment resume once the path clears.
+	if approaching_tube_traffic():
+		preserve_horizontal_offset = false
+		if not waiting_for_bot:
+			ANIM.pause()
+		waiting_for_bot = true
+		return
+
+	# If diagonal centering is the only blocked component, descend vertically
+	# first, then resume centering once there is room. No overlap is permitted.
+	preserve_horizontal_offset = false
+	if state == STATE_FALLING and x_offset != 0:
+		if blocking_bot(intended_motion()) != null and blocking_bot(Vector2(0, fall_speed)) == null:
+			preserve_horizontal_offset = true
 	var blocker:Bot_class = blocking_bot(intended_motion())
 	if blocker != null:
 		if state == STATE_FALLING:

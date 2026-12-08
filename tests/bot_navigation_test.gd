@@ -69,6 +69,21 @@ func _initialize() -> void:
 	first.position.y = 57
 	check(not second.wait_for_priority_faller(), "Side-stepping bot should resume once the faller passes")
 	game.clear_bot_step(second)
+	# The falling bot waits above the tube while a bot approaches and crosses
+	# its column; it resumes once that bot has moved past the column.
+	first.position = Vector2(40, 24)
+	first.state = first.STATE_FALLING
+	second.position = Vector2(8, 40)
+	second.state = second.STATE_WALK_TUBE
+	second.ai_direction = Vector2i.RIGHT
+	check(first.approaching_tube_traffic(), "Faller must wait for approaching tube traffic")
+	second.position.x = 40
+	check(first.approaching_tube_traffic(), "Faller must wait while the tube bot is under it")
+	second.position.x = 57
+	check(not first.approaching_tube_traffic(), "Faller must resume after the tube bot has passed")
+	second.position.x = 8
+	second.ai_direction = Vector2i.LEFT
+	check(not first.approaching_tube_traffic(), "Traffic travelling away must not stop the faller")
 	second.Body.free()
 	G.GAME = null
 	first.ANIM.free()
