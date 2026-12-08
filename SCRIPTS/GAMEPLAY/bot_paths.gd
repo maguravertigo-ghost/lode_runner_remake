@@ -1,5 +1,5 @@
-# Diagnostic reverse wave field. Edges describe the current grid movement
-# rules; it does not drive the bots while manual collision testing is active.
+# Reverse wave field. Edges model the grid movement rules, so bots can follow
+# a decreasing distance toward the player without a global A* per bot.
 extends RefCounted
 
 const DIRECTIONS:Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]

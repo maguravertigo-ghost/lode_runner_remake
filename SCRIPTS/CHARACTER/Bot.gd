@@ -10,6 +10,9 @@ var gold_blink_visible:bool = false
 
 var is_empty_cell:bool = false
 var waiting_for_bot:bool = false
+# A selected grid step stays active until the bot reaches its cell center.
+var ai_target_cell:Vector2i = Vector2i(-1, -1)
+var ai_direction:Vector2i = Vector2i.ZERO
 
 # Escape timings can be tuned in the inspector without changing normal movement.
 @export var trapped_wait_seconds:float = 0.7
@@ -23,6 +26,8 @@ var shake_step:int = 0
 var escape_direction:int = 0
 
 func begin_trap_escape() -> void:
+	ai_target_cell = Vector2i(-1, -1)
+	ai_direction = Vector2i.ZERO
 	escape_phase = EscapePhase.WAIT
 	escape_timer = 0.0
 	shake_step = 0
@@ -216,6 +221,28 @@ func update_gold_blink(delta:float) -> void:
 			gold_blink_visible = not gold_blink_visible
 	ANIM.set_visual_suffix("_gold" if gold_blink_visible else "")
 
+func update_ai_direction() -> void:
+	if state == STATE_FALLING:
+		# Preserve the direction of the step which led off the edge while the
+		# existing falling code aligns the bot to the column center.
+		return
+	if x_offset != 0 or y_offset != 0:
+		return
+	var current:Vector2i = Vector2i(xi, yi)
+	if ai_target_cell != Vector2i(-1, -1) and ai_target_cell != current:
+		if G.GAME.bot_pathfinder.can_step(G.GAME, current, ai_target_cell):
+			return
+	ai_target_cell = Vector2i(-1, -1)
+	ai_direction = Vector2i.ZERO
+	var path:Array = G.GAME.bot_debug_paths.get(self, [])
+	for index in range(path.size() - 1):
+		if path[index] == current:
+			var next:Vector2i = path[index + 1]
+			if G.GAME.bot_pathfinder.can_step(G.GAME, current, next):
+				ai_target_cell = next
+				ai_direction = next - current
+			break
+
 func process_bot(delta: float) -> void:
 	# The center, not the stored escape-cell coordinates, determines whether
 	# the bot is inside a restored brick. Check throughout its entire cycle.
@@ -228,6 +255,8 @@ func process_bot(delta: float) -> void:
 				enter_state(STATE_DIE)
 	# Считываем направления из глобальных флагов (установленных Controls_HUD)
 	if state == STATE_DIE:
+		ai_target_cell = Vector2i(-1, -1)
+		ai_direction = Vector2i.ZERO
 		#prints("state == STATE_DIE ~ ", ANIM.anim_speed)
 		ANIM.process(delta)
 		if ANIM.anim_speed == 0:
@@ -259,8 +288,9 @@ func process_bot(delta: float) -> void:
 	if x_offset == 0 and y_offset == 0 and gold_pocket == 0:
 		G.GAME.GOLD_get(self, Vector2i(xi, yi))
 
-	x_dir = G.FLAGS.RIGHT + G.FLAGS.LEFT   # -1, 0, +1
-	y_dir = G.FLAGS.DOWN + G.FLAGS.UP       # -1, 0, +1
+	update_ai_direction()
+	x_dir = ai_direction.x
+	y_dir = ai_direction.y
 	
 	if x_dir != 0:
 		face_dir = -x_dir

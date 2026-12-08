@@ -106,6 +106,8 @@ func update_cell_info() -> void:
 		G.GAME.GOLD_get(self, Vector2i(xi, yi))
 
 func is_solid_cell(cell_xi: int, cell_yi: int) -> bool:
+	if cell_xi < 0 or cell_xi >= G.Columns or cell_yi < 0 or cell_yi >= G.Rows:
+		return true
 	var cell_val = G.GAME.GRID[cell_yi][cell_xi]
 	return cell_val > G.Tile.LADDER and cell_val < G.Tile.HERO   # BRICKS (4), SOLID (5) — твёрдые
 
@@ -372,9 +374,10 @@ func move(delta: float) -> void:
 # Обработка падения
 # ------------------------------------------------
 func process_falling(delta: float) -> void:
-	# A trapped bot is a temporary floor. This also catches a character that
-	# had already begun to fall when the bot landed in the hole.
-	if y_offset >= 0 and G.GAME.trapped_bot_at(Vector2i(xi, yi + 1)):
+	# Check support before crossing into the next cell, including when the
+	# fall began inside a hole or a brick regenerated during the fall.
+	# A trapped bot also acts as temporary floor.
+	if y_offset >= 0 and (is_solid_cell(xi, yi + 1) or G.GAME.trapped_bot_at(Vector2i(xi, yi + 1))):
 		y_offset = 0
 		position.y = y
 		if x_dir == 0:
@@ -392,7 +395,7 @@ func process_falling(delta: float) -> void:
 		else:
 			x_offset += move_speed
 
-	if y_offset == G.Box_W:
+	if y_offset >= G.Box_W:
 		yi += 1
 		y += G.Box_W
 		y_offset = 0
