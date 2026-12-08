@@ -13,7 +13,10 @@ var waiting_for_bot:bool = false
 # A selected grid step stays active until the bot reaches its cell center.
 var ai_target_cell:Vector2i = Vector2i(-1, -1)
 var ai_direction:Vector2i = Vector2i.ZERO
-var yield_target_cell:Vector2i = Vector2i(-1, -1)
+@export var detour_wait_seconds:float = 0.6
+var queue_wait_time:float = 0.0
+var detour_cells:Array[Vector2i] = []
+var detour_goal:Vector2i = Vector2i(-1, -1)
 
 # Escape timings can be tuned in the inspector without changing normal movement.
 @export var trapped_wait_seconds:float = 0.7
@@ -29,7 +32,9 @@ var escape_direction:int = 0
 func begin_trap_escape() -> void:
 	ai_target_cell = Vector2i(-1, -1)
 	ai_direction = Vector2i.ZERO
-	yield_target_cell = Vector2i(-1, -1)
+	G.GAME.clear_bot_step(self)
+	detour_cells.clear()
+	queue_wait_time = 0.0
 	escape_phase = EscapePhase.WAIT
 	escape_timer = 0.0
 	shake_step = 0
@@ -58,7 +63,7 @@ func escape_cell_open(cell:Vector2i) -> bool:
 	if cell.x < 0 or cell.x >= G.Columns or cell.y < 0 or cell.y >= G.Rows:
 		return false
 	var tile:int = G.GAME.GRID[cell.y][cell.x]
-	return tile != G.Tile.BRICKS and tile != G.Tile.SOLID and not bot_blocks_cell(cell)
+	return tile != G.Tile.BRICKS and tile != G.Tile.SOLID and tile != G.Tile.PIT and not bot_blocks_cell(cell)
 
 func choose_escape_direction() -> int:
 	var preferred:int = 1
@@ -167,56 +172,28 @@ func blocking_bot(direction:Vector2) -> Bot_class:
 				continue
 		var now:Vector2 = position - other.position
 		var next:Vector2 = next_position - other.position
-		if absf(next.x) < G.Box_W and absf(next.y) < G.Box_W:
-			# Allow already-overlapping bots to separate, but not approach.
-			if next.length_squared() < now.length_squared():
-				return other
+		var overlap_now:float = maxf(0.0, G.Box_W - absf(now.x)) * maxf(0.0, G.Box_W - absf(now.y))
+		var overlap_next:float = maxf(0.0, G.Box_W - absf(next.x)) * maxf(0.0, G.Box_W - absf(next.y))
+		# Only permit an already-overlapping pair to move apart. Never begin
+		# an overlap, including perpendicular movement at a ladder entrance.
+		if overlap_next > 0.0 and (overlap_now == 0.0 or overlap_next >= overlap_now):
+			return other
 	return null
 
-# Falling takes priority; otherwise the stable pool order breaks ties.
-func has_priority_over(other:Bot_class) -> bool:
-	if state == STATE_FALLING and other.state != STATE_FALLING:
-		return true
-	if other.state == STATE_FALLING and state != STATE_FALLING:
-		return false
-	if state == STATE_FALLING and other.state == STATE_FALLING and position.y != other.position.y:
-		return position.y > other.position.y
-	return G.GAME.BOTS_ARR.find(self) < G.GAME.BOTS_ARR.find(other)
-
-func try_yield_to(other:Bot_class) -> bool:
-	if state == STATE_FALLING or state == STATE_TRAPPED or state == STATE_DIE or state == STATE_RESPAWN:
-		return false
-	if yield_target_cell != Vector2i(-1, -1):
-		return true
-	var relative:Vector2 = position - other.position
-	var directions:Array[Vector2i] = []
-	if absf(relative.x) >= absf(relative.y):
-		directions = [Vector2i(-1 if relative.x < 0 else 1, 0), Vector2i.UP, Vector2i.DOWN]
-	else:
-		directions = [Vector2i(0, -1 if relative.y < 0 else 1), Vector2i.LEFT, Vector2i.RIGHT]
-	var cell:Vector2i = Vector2i(xi, yi)
-	for direction:Vector2i in directions:
-		var target:Vector2i = cell + direction
-		if G.GAME.bot_pathfinder.can_step(G.GAME, cell, target) and not bot_blocks_cell(target):
-			yield_target_cell = target
-			ai_target_cell = target
-			ai_direction = direction
-			return true
-	return false
-
+# Predict the displacement made by the existing movement step.
 func intended_motion() -> Vector2:
 	if state == STATE_FALLING:
-		return Vector2(0, fall_speed)
+		return Vector2(-signi(x_offset) * mini(absi(x_offset), move_speed), fall_speed)
 	# Base movement gives valid vertical movement priority over horizontal.
 	if y_dir != 0:
 		var above_or_below:int = yi + y_dir
 		if above_or_below >= 0 and above_or_below < G.Rows:
 			var next_tile:int = G.GAME.GRID[above_or_below][xi]
 			if y_dir < 0 and (state == STATE_WALK_LADDER or current_cell == G.Tile.LADDER):
-				return Vector2(0, -move_speed)
+				return Vector2(-signi(x_offset) * mini(absi(x_offset), move_speed), -move_speed)
 			if y_dir > 0 and (state == STATE_WALK_LADDER or current_cell == G.Tile.LADDER or next_tile == G.Tile.LADDER):
-				return Vector2(0, move_speed)
-	return Vector2(x_dir * move_speed, 0)
+				return Vector2(-signi(x_offset) * mini(absi(x_offset), move_speed), move_speed)
+	return Vector2(x_dir * move_speed, -signi(y_offset) * mini(absi(y_offset), move_speed) if x_dir != 0 else 0)
 
 
 # methods~
@@ -256,24 +233,46 @@ func update_gold_blink(delta:float) -> void:
 
 func update_ai_direction() -> void:
 	if state == STATE_FALLING:
-		yield_target_cell = Vector2i(-1, -1)
+		G.GAME.clear_bot_step(self)
+		detour_cells.clear()
 		return
 	if x_offset != 0 or y_offset != 0:
 		return
 	var current:Vector2i = Vector2i(xi, yi)
-	if yield_target_cell != Vector2i(-1, -1):
-		if current != yield_target_cell:
-			return
-		yield_target_cell = Vector2i(-1, -1)
 	if ai_target_cell != Vector2i(-1, -1) and ai_target_cell != current:
 		if G.GAME.bot_pathfinder.can_step(G.GAME, current, ai_target_cell):
 			return
+	G.GAME.clear_bot_step(self)
 	ai_target_cell = Vector2i(-1, -1)
 	ai_direction = Vector2i.ZERO
-	var next:Vector2i = G.GAME.bot_pathfinder.next_step(G.GAME, current)
+	if detour_goal != G.GAME.bot_path_goal:
+		detour_cells.clear()
+	while not detour_cells.is_empty() and detour_cells[0] == current:
+		detour_cells.pop_front()
+	var next:Vector2i = current
+	if not detour_cells.is_empty() and G.GAME.bot_pathfinder.can_step(G.GAME, current, detour_cells[0]):
+		next = detour_cells[0]
+	else:
+		detour_cells.clear()
+		next = G.GAME.bot_pathfinder.next_step(G.GAME, current)
 	if next != current:
 		ai_target_cell = next
 		ai_direction = next - current
+
+func try_detour() -> void:
+	if x_offset != 0 or y_offset != 0 or ai_direction == Vector2i.ZERO:
+		return
+	var start:Vector2i = Vector2i(xi, yi)
+	var goal:Vector2i = G.GAME.bot_path_goal
+	var path:Array[Vector2i] = G.GAME.bot_pathfinder.find_detour(G.GAME, start, goal, G.GAME.occupied_bot_cells(self), ai_direction)
+	if path.is_empty() or path[0] == ai_target_cell:
+		return
+	G.GAME.clear_bot_step(self)
+	detour_cells = path
+	detour_goal = goal
+	ai_target_cell = path[0]
+	ai_direction = ai_target_cell - start
+	queue_wait_time = 0.0
 
 func process_bot(delta: float) -> void:
 	# The center, not the stored escape-cell coordinates, determines whether
@@ -287,7 +286,9 @@ func process_bot(delta: float) -> void:
 				enter_state(STATE_DIE)
 	# Считываем направления из глобальных флагов (установленных Controls_HUD)
 	if state == STATE_DIE:
-		yield_target_cell = Vector2i(-1, -1)
+		G.GAME.clear_bot_step(self)
+		detour_cells.clear()
+		queue_wait_time = 0.0
 		ai_target_cell = Vector2i(-1, -1)
 		ai_direction = Vector2i.ZERO
 		#prints("state == STATE_DIE ~ ", ANIM.anim_speed)
@@ -329,17 +330,24 @@ func process_bot(delta: float) -> void:
 		face_dir = -x_dir
 		Body.scale.x = face_dir
 	
-	# Pause on the current animation frame until the other bot moves away.
+	# Reserve the destination at the cell center, before entering a narrow
+	# passage. FIFO keeps competing requests stable instead of swapping.
+	if state != STATE_FALLING and x_offset == 0 and y_offset == 0 and ai_target_cell != Vector2i(-1, -1):
+		if not G.GAME.request_bot_step(self, ai_target_cell):
+			queue_wait_time += delta
+			if queue_wait_time >= detour_wait_seconds:
+				try_detour()
+				queue_wait_time = 0.0
+			if not waiting_for_bot:
+				ANIM.pause()
+			waiting_for_bot = true
+			return
+		queue_wait_time = 0.0
+
+	# Falling bots are not made to reverse or re-route. They wait only when
+	# another body physically occupies the space below.
 	var blocker:Bot_class = blocking_bot(intended_motion())
 	if blocker != null:
-		# Do not push a bot simply walking ahead in the same direction.
-		# Resolve head-on and crossing approaches, including ladder entrances.
-		var conflict:bool = intended_motion().dot(blocker.intended_motion()) <= 0
-		if conflict or state == STATE_FALLING or blocker.state == STATE_FALLING:
-			if has_priority_over(blocker):
-				blocker.try_yield_to(self)
-			else:
-				try_yield_to(blocker)
 		if not waiting_for_bot:
 			ANIM.pause()
 		waiting_for_bot = true

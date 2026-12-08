@@ -44,6 +44,10 @@ const BotPaths = preload("res://SCRIPTS/GAMEPLAY/bot_paths.gd")
 @export var bot_path_interval:float = 0.1
 var bot_pathfinder = BotPaths.new()
 var bot_debug_paths:Dictionary = {}
+# FIFO requests and exclusive claims for the next cell of a moving bot.
+var bot_step_queues:Dictionary = {}
+var bot_step_claims:Dictionary = {}
+var bot_step_requests:Dictionary = {}
 var bot_path_cursor:int = 0
 var bot_path_timer:float = 0.0
 var bot_path_goal:Vector2i = Vector2i(-1, -1)
@@ -115,6 +119,50 @@ func update_bot_path_pool(delta:float) -> void:
 		bot_debug_paths[bot] = bot_pathfinder.make_path(self, cell_from_position(bot.position))
 	else:
 		bot_debug_paths.erase(bot)
+
+func clear_bot_step(bot:Bot_class) -> void:
+	if bot_step_requests.has(bot):
+		var cell:Vector2i = bot_step_requests[bot]
+		if bot_step_queues.has(cell):
+			var queue:Array = bot_step_queues[cell]
+			queue.erase(bot)
+			if queue.is_empty():
+				bot_step_queues.erase(cell)
+		bot_step_requests.erase(bot)
+	for cell:Vector2i in bot_step_claims.keys():
+		if bot_step_claims[cell] == bot:
+			bot_step_claims.erase(cell)
+
+func request_bot_step(bot:Bot_class, target:Vector2i) -> bool:
+	if bot_step_requests.get(bot, Vector2i(-1, -1)) != target:
+		clear_bot_step(bot)
+		if not bot_step_queues.has(target):
+			bot_step_queues[target] = []
+		bot_step_queues[target].append(bot)
+		bot_step_requests[bot] = target
+	var queue:Array = bot_step_queues[target]
+	if queue.is_empty() or queue[0] != bot:
+		return false
+	if bot_step_claims.has(target) and bot_step_claims[target] != bot:
+		return false
+	var target_center:Vector2 = get_position_from_GRID_indexes(target)
+	for other:Bot_class in BOTS_ARR:
+		if not is_instance_valid(other) or other == bot or other.state == Character_class.STATE_DIE or other.state == Character_class.STATE_RESPAWN:
+			continue
+		if absf(other.position.x - target_center.x) < G.Box_W and absf(other.position.y - target_center.y) < G.Box_W:
+			return false
+	bot_step_claims[target] = bot
+	return true
+
+func occupied_bot_cells(except:Bot_class) -> Dictionary:
+	var occupied:Dictionary = {}
+	for bot:Bot_class in BOTS_ARR:
+		if is_instance_valid(bot) and bot != except and bot.state != Character_class.STATE_DIE and bot.state != Character_class.STATE_RESPAWN:
+			occupied[cell_from_position(bot.position)] = true
+	for cell:Vector2i in bot_step_claims:
+		if bot_step_claims[cell] != except:
+			occupied[cell] = true
+	return occupied
 
 func cell_from_position(pos:Vector2) -> Vector2i:
 	return Vector2i(floori(pos.x / G.Box_W), floori(pos.y / G.Box_W))

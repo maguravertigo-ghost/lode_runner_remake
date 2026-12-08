@@ -19,6 +19,10 @@ func can_step(game, start:Vector2i, finish:Vector2i) -> bool:
 		return false
 	var direction:Vector2i = finish - start
 	var tile:int = game.PATH_GRID[start.y][start.x]
+	var destination:int = game.PATH_GRID[finish.y][finish.x]
+	# PIT can only be entered from above and exited downward.
+	if (tile == G.Tile.PIT or destination == G.Tile.PIT) and direction != Vector2i.DOWN:
+		return false
 	var below:Vector2i = start + Vector2i.DOWN
 	var below_tile:int = G.Tile.SOLID
 	if in_bounds(below):
@@ -26,7 +30,7 @@ func can_step(game, start:Vector2i, finish:Vector2i) -> bool:
 	if direction == Vector2i.UP:
 		return tile == G.Tile.LADDER
 	if direction == Vector2i.DOWN:
-		return tile == G.Tile.LADDER or tile == G.Tile.TUBE or tile == G.Tile.TRAP or below_tile <= G.Tile.LADDER
+		return tile == G.Tile.LADDER or tile == G.Tile.TUBE or tile == G.Tile.TRAP or tile == G.Tile.PIT or below_tile <= G.Tile.LADDER
 	if direction == Vector2i.LEFT or direction == Vector2i.RIGHT:
 		return tile == G.Tile.LADDER or tile == G.Tile.TUBE or (tile != G.Tile.TRAP and below_tile >= G.Tile.LADDER)
 	return false
@@ -64,6 +68,38 @@ func next_step(game, start:Vector2i) -> Vector2i:
 		if in_bounds(candidate) and distances[candidate.y][candidate.x] == distances[start.y][start.x] - 1 and can_step(game, start, candidate):
 			return candidate
 	return start
+
+# Find a real alternate route around occupied cells. Do not start by backing
+# away from the planned direction; if there is no route the bot just waits.
+func find_detour(game, start:Vector2i, goal:Vector2i, blocked:Dictionary, forward:Vector2i) -> Array[Vector2i]:
+	var result:Array[Vector2i] = []
+	if not in_bounds(start) or not in_bounds(goal) or start == goal:
+		return result
+	var queue:Array[Vector2i] = [start]
+	var previous:Dictionary = {start: start}
+	var head:int = 0
+	while head < queue.size() and not previous.has(goal):
+		var current:Vector2i = queue[head]
+		head += 1
+		for direction:Vector2i in DIRECTIONS:
+			if current == start and direction == -forward:
+				continue
+			var candidate:Vector2i = current + direction
+			if not in_bounds(candidate) or previous.has(candidate):
+				continue
+			if blocked.has(candidate) and candidate != goal:
+				continue
+			if not can_step(game, current, candidate):
+				continue
+			previous[candidate] = current
+			queue.append(candidate)
+	if not previous.has(goal):
+		return result
+	var cell:Vector2i = goal
+	while cell != start:
+		result.push_front(cell)
+		cell = previous[cell]
+	return result
 
 func recalculate(game, goal:Vector2i) -> void:
 	distances.clear()

@@ -167,7 +167,7 @@ func move(delta: float) -> void:
 	var is_moving:bool = false
 	if y_dir != 0:
 		if y_offset == 0:
-			if is_solid_cell(xi, yi + y_dir):
+			if is_solid_cell(xi, yi + y_dir) or (y_dir < 0 and (current_cell == G.Tile.PIT or G.GAME.GRID[yi + y_dir][xi] == G.Tile.PIT)):
 				y_dir = 0
 				if ANIM.anim_speed != 0:
 					ANIM.pause()
@@ -288,7 +288,15 @@ func move(delta: float) -> void:
 	
 	# move horizontally
 	if x_dir != 0:
-		if x_offset == 0:
+		# PIT is a one-way vertical passage, never a side entrance or exit.
+		var next_xi:int = xi + x_dir
+		var pit_blocks:bool = current_cell == G.Tile.PIT
+		if next_xi >= 0 and next_xi < G.Columns and x_offset * x_dir >= 0:
+			pit_blocks = pit_blocks or G.GAME.GRID[yi][next_xi] == G.Tile.PIT
+		if pit_blocks:
+			x_dir = 0
+			ANIM.pause()
+		elif x_offset == 0:
 			if is_solid_cell(xi + x_dir, yi):
 				x_dir = 0
 				if ANIM.anim_speed != 0:
