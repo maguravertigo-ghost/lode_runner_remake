@@ -10,3 +10,5 @@ res://SCRIPTS/GAMEPLAY/game.gd
 res://SCRIPTS/HUD/camera.gd
 res://SCRIPTS/HUD/Controls_HUD.gd
 res://tests/bot_navigation_test.gd
+res://SCRIPTS/CHARACTER/Character.gd
+res://SCRIPTS/GLOBAL/Global.gd

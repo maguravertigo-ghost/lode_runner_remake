@@ -1,0 +1,21 @@
+[gd_resource type="TileSet" load_steps=3 format=3 uid="uid://fuxdvrn50do1"]
+
+[ext_resource type="Texture2D" uid="uid://5m1r080nvmry" path="res://ASSETS/OBSTACLES/tiles.png" id="1_8pbni"]
+
+[sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_i3vxn"]
+resource_name = "obstacles"
+texture = ExtResource("1_8pbni")
+separation = Vector2i(1, 1)
+5:0/0 = 0
+0:0/0 = 0
+1:0/0 = 0
+2:0/0 = 0
+3:0/0 = 0
+4:0/0 = 0
+6:0/0 = 0
+7:0/0 = 0
+8:0/0 = 0
+9:0/0 = 0
+
+[resource]
+sources/0 = SubResource("TileSetAtlasSource_i3vxn")
