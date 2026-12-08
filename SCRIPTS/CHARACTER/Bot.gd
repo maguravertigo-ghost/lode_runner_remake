@@ -442,14 +442,16 @@ func process_bot(delta: float) -> void:
 		if ANIM.anim_speed == 0:
 			# respawn at random position~
 			if is_empty_cell == false:
-				var random_xi:int = randi_range(G.Columns - 5, G.Columns - 2)
-				var respawn_inex_vec:Vector2i
-				respawn_inex_vec = Vector2i(random_xi, 0)
-				var get_cell_val:int = G.GAME.GRID[0][random_xi]
-				if get_cell_val == G.EMPTY_CELL and not bot_blocks_cell(respawn_inex_vec):
+				var free_columns:Array[int] = []
+				for column in range(1, G.Columns - 1):
+					if G.GAME.GRID[0][column] == G.EMPTY_CELL and not bot_blocks_cell(Vector2i(column, 0)):
+						free_columns.append(column)
+				if not free_columns.is_empty():
+					var random_xi:int = free_columns[randi_range(0, free_columns.size() - 1)]
+					var respawn_index:Vector2i = Vector2i(random_xi, 0)
 					is_empty_cell = true
-					var new_position_vec:Vector2i = G.GAME.get_position_from_GRID_indexes(respawn_inex_vec)
-					setup(new_position_vec.x, new_position_vec.y, respawn_inex_vec.x, respawn_inex_vec.y)
+					var new_position_vec:Vector2i = G.GAME.get_position_from_GRID_indexes(respawn_index)
+					setup(new_position_vec.x, new_position_vec.y, respawn_index.x, respawn_index.y)
 					enter_state(STATE_RESPAWN)
 		return
 	else:

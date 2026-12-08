@@ -64,12 +64,20 @@ func _ready() -> void:
 	hW = W / 2.0
 	hH = H / 2.0
 	
-	L_bound = 0.0
-	T_bound = 0.0
-	R_bound = -320.0
-	B_bound = -64.0
+	configure_room_bounds()
 	
 	#queue_redraw()
+
+func configure_room_bounds() -> void:
+	# Room coordinates are normalized to the detected upper-left corner.
+	L_bound = 0
+	T_bound = 0
+	R_bound = mini(0, W - G.Columns * G.Box_W)
+	B_bound = mini(0, H - G.Rows * G.Box_W)
+
+func allow_exit_view() -> void:
+	# The extra visual rung and hero's feet are one cell above the room.
+	T_bound = G.Box_W
 
 func update_Dead_Zone() -> void:
 	L_shelf = position.x + hW - x_Radius

@@ -37,7 +37,7 @@ func _ready() -> void:
 	Hide_ALL_Buttons()
 	var version_label:Label = Label.new()
 	version_label.name = "VersionLabel"
-	version_label.text = "v0.2.8-dev | C: paths | bot AI"
+	version_label.text = "v0.2.9-dev | C: paths | bot AI"
 	VBOX_Container.add_child(version_label)
 	
 	G.GAME.Debug_Window.visible = !false # start value- hide window~
@@ -55,7 +55,8 @@ func _process(_delta: float) -> void:
 		new_Gold_pos_index.x = G.Player.xi
 		new_Gold_pos_index.y = G.Player.yi - 1
 		
-		G.GAME.GOLD_create(new_Gold_pos_index)
+		if new_Gold_pos_index.y >= 0:
+			G.GAME.GOLD_create(new_Gold_pos_index)
 	
 	# show~
 	if Input.is_action_just_pressed("left"):
@@ -117,8 +118,8 @@ func _process(_delta: float) -> void:
 	var cursor_coord_vec:Vector2 = G.CAM.get_local_mouse_position()
 	var tr_indexes_vec:Vector2i = (cursor_coord_vec / 16 as Vector2i)
 	
-	if tr_indexes_vec.x > G.Columns - 1:
-		tr_indexes_vec.x = G.Columns - 1
+	tr_indexes_vec.x = clampi(tr_indexes_vec.x, 0, G.Columns - 1)
+	tr_indexes_vec.y = clampi(tr_indexes_vec.y, 0, G.Rows - 1)
 	
 	var tr_cell_val:int = G.GAME.GRID[tr_indexes_vec.y][tr_indexes_vec.x]
 	var str_name:String
@@ -126,7 +127,9 @@ func _process(_delta: float) -> void:
 		str_name = "EMPTY_CELL"
 	else:
 		str_name = G.GAME.Tile_names[tr_cell_val]
-	var gold_cell_val:int = G.GAME.GOLD_GRID[tr_indexes_vec.y - 1][tr_indexes_vec.x]
+	var gold_cell_val:int = 0
+	if tr_indexes_vec.y > 0:
+		gold_cell_val = G.GAME.GOLD_GRID[tr_indexes_vec.y - 1][tr_indexes_vec.x]
 	VBOX_Container.get_child(14).text = str(tr_indexes_vec) + " / tile: " + str_name + " / G: " + str(gold_cell_val)
 	
 	#VBOX_Container.get_child(12).text = "CAM: " + str(G.CAM.position) + " / offset: " +  str(Vector2(G.CAM.x_offset, G.CAM.y_offset))

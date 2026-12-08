@@ -12,6 +12,8 @@ var after_shot_delay_MAX:int = 14
 var after_shot_delay:int = 0
 
 var TEMP_STATE:int
+var exit_climbing:bool = false
+var exit_climb_pixels:int = 0
 
 # ------------------------------------------------
 # Ввод с клавиатуры или джойстика
@@ -32,6 +34,17 @@ func _ready() -> void:
 	ANIM.switch(_idle)
 
 func _process(delta: float) -> void:
+	if state == STATE_WINNER:
+		ANIM.process(delta)
+		return
+	if exit_climbing:
+		process_exit_climb(delta)
+		return
+	if G.GAME.exit_ready and state == STATE_WALK_LADDER and yi == 0 and xi == G.GAME.Secret_Ladder_index_vec.x and x_offset == 0 and y_offset == 0 and current_cell == G.Tile.LADDER and G.FLAGS.UP < 0:
+		exit_climbing = true
+		exit_climb_pixels = 0
+		enter_state(STATE_WALK_LADDER)
+		return
 	# A successful shot owns movement until both the animation and alignment
 	# are finished. Held direction/action keys are ignored during this state.
 	if state == STATE_SHOOT:
@@ -103,3 +116,19 @@ func process_shot(delta:float) -> void:
 		shot_delay = shot_delay_MAX
 		if shot_delay == 0:
 			shot_ready = true
+
+# The extra rung lies outside the array-backed room. Climb it without using a
+# negative grid index, then stop at its center for the future intermission.
+func process_exit_climb(delta:float) -> void:
+	ANIM.process(delta)
+	if movement_delay > 0:
+		movement_delay -= 1
+	else:
+		movement_delay = 1
+		exit_climb_pixels = mini(exit_climb_pixels + move_speed, G.Box_W)
+		position.y = y - exit_climb_pixels
+	G.CAM.update_position()
+	if exit_climb_pixels >= G.Box_W:
+		exit_climbing = false
+		enter_state(STATE_WINNER)
+		G.GAME.finish_level_exit()

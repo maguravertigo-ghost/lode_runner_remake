@@ -12,7 +12,13 @@ extends Node2D
 
 @export var pixel_font:PixelFont
 
+# Hooks for future audio, scoring and level-transition systems.
+signal victory_music_requested
+signal level_exit_reached(level:int)
+
 var LEVEL:int = 1
+var room_origin:Vector2i = Vector2i.ZERO # TileMap coordinates of the upper-left wall
+var room_size:Vector2i = Vector2i.ZERO
 
 var LIVES:int = 99
 var GOLD_TOTAL:int = 0
@@ -30,7 +36,13 @@ var HOLES_ARR:Array[Hole_delay_counter_class] = []
 # Bricks remain solid until the dissolve animation has finished.
 var dissolving_holes:Dictionary = {}
 
-var Secret_Ladder_index_vec:Vector2i
+var Secret_Ladder_index_vec:Vector2i = Vector2i(-1, -1)
+var exit_revealing:bool = false
+var exit_ready:bool = false
+var level_completed:bool = false
+var exit_next_row:int = -1
+var exit_reveal_timer:float = 0.0
+@export var exit_ladder_step_seconds:float = 0.08
 
 var Tile_names:Array
 var State_names:Array
@@ -69,7 +81,11 @@ func _ready() -> void:
 	GOLD_TOTAL = 0
 	BOT_TOTAL = 0
 	
-	# init level~
+	# Detect and normalize the original TileMap room before allocating grids.
+	if not configure_room():
+		push_error("Level has no valid concrete U-shaped room boundary")
+		set_process(false)
+		return
 	Init_Stage()
 	PATH_GRID.clear()
 	for row:PackedInt32Array in GRID:
@@ -81,8 +97,13 @@ func _ready() -> void:
 				PATH_GRID[row][column] = G.EMPTY_CELL
 	
 	G.GAME.update_hud(LIVES, 0, GOLD_TOTAL, BOT_TOTAL)
+	if CAM_link.is_node_ready():
+		CAM_link.configure_room_bounds()
+	if GOLD_TOTAL == 0 and Secret_Ladder_index_vec.x >= 0:
+		Operate_with_WIN_LADDER()
 
 func _process(delta: float) -> void:
+	update_exit_ladder(delta)
 	update_bot_path_pool(delta)
 	# A bot arriving while a brick is dissolving cancels the dig.
 	for cell:Vector2i in dissolving_holes.keys():
@@ -183,6 +204,53 @@ func bot_stands_on_brick(cell:Vector2i) -> bool:
 	return false
 
 
+# Find the largest concrete U: a solid horizontal floor joined to two
+# continuous solid side walls. This operates on original TileMap coordinates.
+func find_room_bounds(solids:Dictionary) -> Rect2i:
+	var best:Rect2i = Rect2i()
+	var best_area:int = 0
+	for cell:Vector2i in solids:
+		if solids.has(cell + Vector2i.LEFT):
+			continue
+		var right:int = cell.x
+		while solids.has(Vector2i(right + 1, cell.y)):
+			right += 1
+		if right - cell.x < 2:
+			continue
+		var top:int = cell.y
+		while solids.has(Vector2i(cell.x, top - 1)) and solids.has(Vector2i(right, top - 1)):
+			top -= 1
+		var width:int = right - cell.x + 1
+		var height:int = cell.y - top + 1
+		var area:int = width * height
+		if height >= 2 and area > best_area:
+			best = Rect2i(cell.x, top, width, height)
+			best_area = area
+	return best
+
+func configure_room() -> bool:
+	var solids:Dictionary = {}
+	for cell:Vector2i in Stage_TILES.get_used_cells():
+		if Stage_TILES.get_cell_atlas_coords(cell).x == G.Tile.SOLID:
+			solids[cell] = true
+	var bounds:Rect2i = find_room_bounds(solids)
+	if bounds.size.x < 3 or bounds.size.y < 2:
+		return false
+	room_origin = bounds.position
+	room_size = bounds.size
+	G.Columns = room_size.x
+	G.Rows = room_size.y
+	# All actors and grids use room-local coordinates; TileMap editing keeps
+	# the original coordinates, including non-zero or negative origins.
+	Stage_TILES.position = -Vector2(room_origin * G.Box_W)
+	return true
+
+func erase_room_cell(cell:Vector2i) -> void:
+	Stage_TILES.erase_cell(cell + room_origin)
+
+func set_room_cell(cell:Vector2i, atlas:Vector2i) -> void:
+	Stage_TILES.set_cell(cell + room_origin, 0, atlas)
+
 # stage~
 func Init_Stage() -> void:
 	clear_GRID()
@@ -199,8 +267,11 @@ func Init_Stage() -> void:
 	var CELL_atlas_coord:Vector2i
 	var Object_index:int
 	
-	for CELL_Index_vec:Vector2i in Used_CELLS:
-		CELL_atlas_coord = Stage_TILES.get_cell_atlas_coords(CELL_Index_vec)
+	for source_cell:Vector2i in Used_CELLS:
+		var CELL_Index_vec:Vector2i = source_cell - room_origin
+		if CELL_Index_vec.x < 0 or CELL_Index_vec.x >= G.Columns or CELL_Index_vec.y < 0 or CELL_Index_vec.y >= G.Rows:
+			continue
+		CELL_atlas_coord = Stage_TILES.get_cell_atlas_coords(source_cell)
 		
 		Object_index = CELL_atlas_coord.x
 		#prints("Object_index : ", (Object_index - 1))
@@ -225,18 +296,22 @@ func Init_Stage() -> void:
 				
 				GOLD_TOTAL += 1
 				
-				Stage_TILES.erase_cell(CELL_Index_vec)
+				erase_room_cell(CELL_Index_vec)
 				
 			G.Tile.LADDER:
 				var Ladder_object:Object_class = create_Object(CELL_Index_vec)
 				Ladder_object.Body.play("ladder")
 				
-				Stage_TILES.erase_cell(CELL_Index_vec)
+				erase_room_cell(CELL_Index_vec)
 				
 			G.Tile.WIN_LADDER:
-				Secret_Ladder_index_vec = CELL_Index_vec
-				
-				Stage_TILES.erase_cell(CELL_Index_vec)
+				if Secret_Ladder_index_vec.x >= 0:
+					push_warning("Multiple exit markers: only the first will be used")
+				else:
+					Secret_Ladder_index_vec = CELL_Index_vec
+				# The editor marker is an empty cell until the exit is revealed.
+				GRID[CELL_Index_vec.y][CELL_Index_vec.x] = G.EMPTY_CELL
+				erase_room_cell(CELL_Index_vec)
 		
 	#prints("GRID : ", GRID)
 	#prints("clear_GRID( GOLD_GRID ) : ", GOLD_GRID)
@@ -285,7 +360,7 @@ func get_position_from_GRID_indexes(param_Index_vec:Vector2i) -> Vector2i:
 	return Vector2(x_pos, y_pos)
 
 func create_Player_Character(param_Index_vec:Vector2i) -> void:
-	Stage_TILES.erase_cell(param_Index_vec)
+	erase_room_cell(param_Index_vec)
 	prints("# create_Player_Character~ param_Index_vec: ", param_Index_vec)
 	Player_link = G.Player_SRC.instantiate()
 	Player_link.position = get_position_from_GRID_indexes(param_Index_vec)
@@ -300,7 +375,7 @@ func create_Player_Character(param_Index_vec:Vector2i) -> void:
 	G.Player = Player_link # transfer player link to global
 
 func create_BOT_Character(param_Index_vec:Vector2i) -> void:
-	Stage_TILES.erase_cell(param_Index_vec)
+	erase_room_cell(param_Index_vec)
 	
 	var BOT_link:Bot_class = G.BOT_SRC.instantiate()
 	BOT_link.position = get_position_from_GRID_indexes(param_Index_vec)
@@ -314,7 +389,7 @@ func create_BOT_Character(param_Index_vec:Vector2i) -> void:
 	BOTS_ARR.push_back(BOT_link)
 
 func create_Object(param_Index_vec:Vector2i) -> Object_class:
-	Stage_TILES.erase_cell(param_Index_vec)
+	erase_room_cell(param_Index_vec)
 	
 	var Object_link:Object_class = G.Object_SRC.instantiate()
 	Object_link.position = get_position_from_GRID_indexes(param_Index_vec)
@@ -385,7 +460,7 @@ func Make_Hole_in_the_floor(param_Index_vec:Vector2i) -> bool:
 	G.CAM.add_child(hole)
 	dissolving_holes[param_Index_vec] = hole
 	hole.object_destroyed.connect(finish_dissolving_hole.bind(param_Index_vec, hole))
-	Stage_TILES.erase_cell(param_Index_vec)
+	erase_room_cell(param_Index_vec)
 	hole.Body.play("bricks_dissolve")
 
 	var effect:Object_class = G.Object_SRC.instantiate()
@@ -398,10 +473,10 @@ func Make_Hole_in_the_floor(param_Index_vec:Vector2i) -> bool:
 func finish_dissolving_hole(cell:Vector2i, hole:Object_class) -> void:
 	dissolving_holes.erase(cell)
 	if hole.Body.speed_scale < 0.0:
-		Stage_TILES.set_cell(cell, 0, Vector2i(G.Tile.BRICKS, 0))
+		set_room_cell(cell, Vector2i(G.Tile.BRICKS, 0))
 		return
 	GRID[cell.y][cell.x] = G.Tile.TRAP
-	Stage_TILES.set_cell(cell, 0, Vector2i(G.Tile.TRAP, 0))
+	set_room_cell(cell, Vector2i(G.Tile.TRAP, 0))
 	Create_Hole_Regen_delay(cell)
 	# A bot arriving on the last dissolve frame cannot cancel the hole.
 	# It may be standing still, so do not rely on a cell-crossing event.
@@ -438,9 +513,9 @@ func Regen_Hole_in_the_floor(param_Index_vec:Vector2i) -> void:
 	Regen_Hole_Object.object_destroyed.connect(build_Bricks_in_the_floor.bind(param_Index_vec))
 
 func build_Bricks_in_the_floor(param_Index_vec:Vector2i) -> void:
-	Stage_TILES.erase_cell(param_Index_vec)
+	erase_room_cell(param_Index_vec)
 	GRID[param_Index_vec.y][param_Index_vec.x] = G.Tile.BRICKS
-	Stage_TILES.set_cell(param_Index_vec, 0, Vector2i(G.Tile.BRICKS, 0))
+	set_room_cell(param_Index_vec, Vector2i(G.Tile.BRICKS, 0))
 
 	# During escape xi/yi still refer to the original hole. Use the actual
 	# center instead, including for bots that entered by another route.
@@ -455,12 +530,53 @@ func build_Bricks_in_the_floor(param_Index_vec:Vector2i) -> void:
 
 
 func Operate_with_WIN_LADDER() -> void:
-	var xi_index:int = Secret_Ladder_index_vec.x
-	var yi_index:int = Secret_Ladder_index_vec.y
-	
-	for index:int in range(yi_index, -1, -1):
-		var Ladder_object:Object_class = create_Object(Vector2i(xi_index, index))
-		Ladder_object.Body.play("win_ladder")
-		GRID[index][xi_index] = G.Tile.LADDER
-		#prints("G.Tile.LADDER : ", G.Tile.LADDER)
-	# play win melody~
+	if exit_revealing or exit_ready or Secret_Ladder_index_vec.x < 0:
+		return
+	var column:int = Secret_Ladder_index_vec.x
+	# Never destroy concrete or bricks if the marker was placed incorrectly.
+	for row in range(Secret_Ladder_index_vec.y, -1, -1):
+		if GRID[row][column] == G.Tile.BRICKS or GRID[row][column] == G.Tile.SOLID:
+			push_warning("Exit column is blocked at " + str(Vector2i(column, row)))
+			return
+	victory_music_requested.emit() # Placeholder: the future sound system connects here.
+	exit_next_row = Secret_Ladder_index_vec.y
+	exit_reveal_timer = 0.0
+	exit_revealing = true
+
+func update_exit_ladder(delta:float) -> void:
+	if not exit_revealing:
+		return
+	exit_reveal_timer += delta
+	var interval:float = maxf(exit_ladder_step_seconds, 0.001)
+	while exit_revealing and exit_reveal_timer >= interval:
+		exit_reveal_timer -= interval
+		var cell:Vector2i = Vector2i(Secret_Ladder_index_vec.x, exit_next_row)
+		# Do not erase any existing terrain when placing the exit overlay.
+		var ladder:Object_class = G.Object_SRC.instantiate()
+		ladder.position = get_position_from_GRID_indexes(cell)
+		G.CAM.add_child(ladder)
+		ladder.Body.play("win_ladder")
+		if exit_next_row >= 0:
+			GRID[cell.y][cell.x] = G.Tile.LADDER
+			PATH_GRID[cell.y][cell.x] = G.Tile.LADDER
+			bot_pathfinder.distances.clear()
+			# Characters already standing on the revealed tile must see it too.
+			if is_instance_valid(Player_link) and Player_link.xi == cell.x and Player_link.yi == cell.y:
+				Player_link.current_cell = G.Tile.LADDER
+				Player_link.current_cell_value = G.cell_value_to_String(G.Tile.LADDER)
+			for bot:Bot_class in BOTS_ARR:
+				if is_instance_valid(bot) and bot.xi == cell.x and bot.yi == cell.y:
+					bot.current_cell = G.Tile.LADDER
+					bot.current_cell_value = G.cell_value_to_String(G.Tile.LADDER)
+		else:
+			exit_revealing = false
+			exit_ready = true
+			G.CAM.allow_exit_view()
+		exit_next_row -= 1
+
+func finish_level_exit() -> void:
+	if level_completed:
+		return
+	level_completed = true
+	level_exit_reached.emit(LEVEL) # Placeholder for the future intermission.
+	prints("Level completed (intermission not implemented):", LEVEL)

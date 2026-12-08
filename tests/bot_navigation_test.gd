@@ -11,6 +11,14 @@ func check(condition:bool, message:String) -> void:
 
 func _initialize() -> void:
 	var game:Game_class = Game_class.new()
+	var concrete:Dictionary = {}
+	for x in range(-4, 5):
+		concrete[Vector2i(x, 9)] = true
+	for y in range(2, 10):
+		concrete[Vector2i(-4, y)] = true
+		concrete[Vector2i(4, y)] = true
+	check(game.find_room_bounds(concrete) == Rect2i(-4, 2, 9, 8), "Room detection must preserve non-zero and negative origins")
+	check(game.find_room_bounds({}).size == Vector2i.ZERO, "A missing concrete boundary must not produce a room")
 	for y in G.Rows:
 		var row:PackedInt32Array = PackedInt32Array()
 		row.resize(G.Columns)
@@ -119,6 +127,26 @@ func _initialize() -> void:
 	second.update_ai_direction()
 	check(second.ai_direction == Vector2i.DOWN and second.ai_target_cell == Vector2i(2, 3), "A waiting bot must discard its stale target")
 	second.Body.free()
+	# Exit is assembled one row at a time, including one visual rung above
+	# the room; its logical cells are immediately available for navigation.
+	game.clear_bot_step(second)
+	game.BOTS_ARR.clear()
+	var camera:CAMERA_class = CAMERA_class.new()
+	G.CAM = camera
+	game.Secret_Ladder_index_vec = Vector2i(5, 3)
+	game.exit_ladder_step_seconds = 0.1
+	game.Operate_with_WIN_LADDER()
+	check(game.exit_revealing and not game.exit_ready, "Exit must start as a reveal, not appear instantly")
+	game.update_exit_ladder(0.1)
+	check(game.GRID[3][5] == G.Tile.LADDER and game.GRID[2][5] == G.EMPTY_CELL, "The bottom rung must appear first")
+	game.update_exit_ladder(0.4)
+	check(game.exit_ready and game.GRID[0][5] == G.Tile.LADDER, "Exit should include the room's top row")
+	check(game.PATH_GRID[0][5] == G.Tile.LADDER, "Bots must be able to use the revealed exit ladder")
+	check(camera.get_child_count() == 5 and camera.get_child(4).position.y == -G.Box_hW, "The final rung must be above the room")
+	game.finish_level_exit()
+	check(game.level_completed, "Exit completion should activate the placeholder once")
+	G.CAM = null
+	camera.free()
 	G.GAME = null
 	first.ANIM.free()
 	second.ANIM.free()
