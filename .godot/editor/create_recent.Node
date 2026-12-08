@@ -1,3 +1,4 @@
+TextureRect
 Node2D
 Control
 Node
@@ -6,6 +7,5 @@ AnimatedSprite2D
 MarginContainer
 VBoxContainer
 Label
-TextureRect
 TileMapLayer
 CanvasLayer
