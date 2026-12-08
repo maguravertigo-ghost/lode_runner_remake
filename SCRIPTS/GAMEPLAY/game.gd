@@ -23,7 +23,10 @@ var SCORE:int = G.ZERO # ???
 var GRID:Array[PackedInt32Array] = []
 var GOLD_GRID:Array[PackedInt32Array] = []
 
+@export var hole_open_seconds:float = 160.0 / 60.0
 var HOLES_ARR:Array[Hole_delay_counter_class] = []
+# Bricks remain solid until the dissolve animation has finished.
+var dissolving_holes:Dictionary = {}
 
 var Secret_Ladder_index_vec:Vector2i
 
@@ -56,23 +59,29 @@ func _ready() -> void:
 	
 	G.GAME.update_hud(LIVES, 0, GOLD_TOTAL, BOT_TOTAL)
 
-func _process(_delta: float) -> void:
-	if HOLES_ARR.size() > 0:
-		var cut_index:int = -1
-		var obj_index:int = -1
-		for Hole_delay_obj:Hole_delay_counter_class in HOLES_ARR:
-			obj_index += 1
-			if Hole_delay_obj == null:
-				pass
-			else:
-				Hole_delay_obj.delay_value -= 1
-				if Hole_delay_obj.delay_value == 0:
-					Regen_Hole_in_the_floor(Hole_delay_obj.index_pos)
-					cut_index = obj_index
-					Hole_delay_obj.free()
-		
-		if cut_index > -1:
-			HOLES_ARR.remove_at(cut_index)
+func _process(delta: float) -> void:
+	# A bot arriving while a brick is dissolving cancels the dig.
+	for cell:Vector2i in dissolving_holes.keys():
+		var hole:Object_class = dissolving_holes[cell]
+		if is_instance_valid(hole) and hole.Body.speed_scale > 0.0 and bot_stands_on_brick(cell):
+			hole.Body.speed_scale = -1.0
+
+	# Iterate backwards: several holes can expire during the same frame.
+	for index in range(HOLES_ARR.size() - 1, -1, -1):
+		var counter:Hole_delay_counter_class = HOLES_ARR[index]
+		counter.delay_value -= delta
+		if counter.delay_value <= 0:
+			Regen_Hole_in_the_floor(counter.index_pos)
+			HOLES_ARR.remove_at(index)
+			counter.free()
+
+func bot_stands_on_brick(cell:Vector2i) -> bool:
+	var brick_center:Vector2 = get_position_from_GRID_indexes(cell)
+	for bot:Bot_class in BOTS_ARR:
+		if is_instance_valid(bot) and bot.state != Character_class.STATE_DIE and bot.state != Character_class.STATE_RESPAWN:
+			if absf(bot.position.x - brick_center.x) < G.Box_W and absf(bot.position.y - (brick_center.y - G.Box_W)) < G.Box_hW:
+				return true
+	return false
 
 
 # stage~
@@ -267,32 +276,37 @@ func GOLD_get(param_Character:Character_class, param_Index_vec:Vector2i) -> void
 		pass
 
 func Make_Hole_in_the_floor(param_Index_vec:Vector2i) -> void:
-	var Hole_Object:Object_class = G.Object_SRC.instantiate()
-	Hole_Object._init(true)
-	Hole_Object.position = get_position_from_GRID_indexes(param_Index_vec)
-	G.CAM.add_child(Hole_Object)
-	Hole_Object.Body.play("bricks_dissolve")
-	
-	Hole_Object.object_destroyed.connect(Create_Hole_Regen_delay.bind(param_Index_vec))
-	
+	if dissolving_holes.has(param_Index_vec) or bot_stands_on_brick(param_Index_vec):
+		return
+	var hole:Object_class = G.Object_SRC.instantiate()
+	hole._init(true)
+	hole.position = get_position_from_GRID_indexes(param_Index_vec)
+	G.CAM.add_child(hole)
+	dissolving_holes[param_Index_vec] = hole
+	hole.object_destroyed.connect(finish_dissolving_hole.bind(param_Index_vec, hole))
 	Stage_TILES.erase_cell(param_Index_vec)
-	GRID[param_Index_vec.y][param_Index_vec.x] = G.Tile.TRAP
-	Stage_TILES.set_cell(param_Index_vec, 0, Vector2i( G.Tile.TRAP , 0 ))
-	
-	# create~ effect~
-	var Effect_Object:Object_class = G.Object_SRC.instantiate()
-	Effect_Object._init(true)
-	Effect_Object.position = Hole_Object.position
-	Effect_Object.position.y -= G.Box_W
-	var rand_animimation_index:int = randi_range(0,2)
-	G.CAM.add_child(Effect_Object)
-	Effect_Object.Body.play(Effects_ARR[rand_animimation_index])
-	
+	hole.Body.play("bricks_dissolve")
+
+	var effect:Object_class = G.Object_SRC.instantiate()
+	effect._init(true)
+	effect.position = hole.position - Vector2(0, G.Box_W)
+	G.CAM.add_child(effect)
+	effect.Body.play(Effects_ARR[randi_range(0, 2)])
+
+func finish_dissolving_hole(cell:Vector2i, hole:Object_class) -> void:
+	dissolving_holes.erase(cell)
+	if hole.Body.speed_scale < 0.0 or bot_stands_on_brick(cell):
+		Stage_TILES.set_cell(cell, 0, Vector2i(G.Tile.BRICKS, 0))
+		return
+	GRID[cell.y][cell.x] = G.Tile.TRAP
+	Stage_TILES.set_cell(cell, 0, Vector2i(G.Tile.TRAP, 0))
+	Create_Hole_Regen_delay(cell)
 
 
 func Create_Hole_Regen_delay(param_Index_vec:Vector2i) -> void:
 	var new_Hole_delay_counter:Hole_delay_counter_class = Hole_delay_counter_class.new()
 	new_Hole_delay_counter.index_pos = param_Index_vec
+	new_Hole_delay_counter.delay_value = hole_open_seconds
 	HOLES_ARR.push_back(new_Hole_delay_counter)
 	
 

@@ -3,9 +3,132 @@ class_name Bot_class
 extends Character_class
 
 # params~
-var gold_pocket:int = 1#G.ZERO
+var gold_pocket:int = 0
 
 var is_empty_cell:bool = false
+
+# Escape timings can be tuned in the inspector without changing normal movement.
+@export var trapped_wait_seconds:float = 0.7
+@export var trapped_shake_step_seconds:float = 0.07
+@export var escape_pixel_seconds:float = 0.025
+
+enum EscapePhase { WAIT, SHAKE, CLIMB, STEP_OUT }
+var escape_phase:EscapePhase = EscapePhase.WAIT
+var escape_timer:float = 0.0
+var shake_step:int = 0
+var escape_direction:int = 0
+
+func begin_trap_escape() -> void:
+	escape_phase = EscapePhase.WAIT
+	escape_timer = 0.0
+	shake_step = 0
+	escape_direction = 0
+	ANIM.switch(_falling)
+	ANIM.frame = 0
+	Body.set_frame_and_progress(0, 0.0)
+	ANIM.pause()
+
+func bot_blocks_cell(cell:Vector2i) -> bool:
+	var center:Vector2 = G.GAME.get_position_from_GRID_indexes(cell)
+	for other:Bot_class in G.GAME.BOTS_ARR:
+		if other == self or not is_instance_valid(other):
+			continue
+		if other.state == STATE_DIE or other.state == STATE_RESPAWN:
+			continue
+		if absf(other.position.x - center.x) < G.Box_W and absf(other.position.y - center.y) < G.Box_W:
+			return true
+	return false
+
+func escape_cell_open(cell:Vector2i) -> bool:
+	if cell.x < 0 or cell.x >= G.Columns or cell.y < 0 or cell.y >= G.Rows:
+		return false
+	var tile:int = G.GAME.GRID[cell.y][cell.x]
+	return tile != G.Tile.BRICKS and tile != G.Tile.SOLID and not bot_blocks_cell(cell)
+
+func choose_escape_direction() -> int:
+	var preferred:int = 1
+	if is_instance_valid(G.Player) and G.Player.position.x < position.x:
+		preferred = -1
+	# Prefer firm ground, but allow a neighbouring hole when no firm exit exists.
+	for require_support:bool in [true, false]:
+		for direction:int in [preferred, -preferred]:
+			var side:Vector2i = Vector2i(xi + direction, yi - 1)
+			if not escape_cell_open(side):
+				continue
+			var below:int = G.GAME.GRID[yi][side.x]
+			if not require_support or below >= G.Tile.LADDER:
+				return direction
+	return 0
+
+func process_trap_escape(delta:float) -> void:
+	match escape_phase:
+		EscapePhase.WAIT:
+			escape_timer += delta
+			if escape_timer >= trapped_wait_seconds:
+				escape_timer = 0.0
+				escape_phase = EscapePhase.SHAKE
+				ANIM.switch(_falling)
+		EscapePhase.SHAKE:
+			ANIM.process(delta)
+			escape_timer += delta
+			while escape_timer >= maxf(trapped_shake_step_seconds, 0.001) and shake_step < 10:
+				escape_timer -= maxf(trapped_shake_step_seconds, 0.001)
+				var magnitude:int = 2 if shake_step < 2 else 4
+				x_offset = magnitude if shake_step % 2 == 0 else -magnitude
+				shake_step += 1
+			position.x = x + x_offset
+			if shake_step == 10:
+				x_offset = 0
+				position.x = x
+				escape_timer = 0.0
+				escape_phase = EscapePhase.CLIMB
+				ANIM.switch(_walk_ladder)
+		EscapePhase.CLIMB:
+			# Stay in the original hole until the whole exit has completed, so
+			# regeneration can still kill a bot waiting beneath another bot.
+			if not escape_cell_open(Vector2i(xi, yi - 1)):
+				ANIM.pause()
+				return
+			ANIM.resume()
+			ANIM.process(delta)
+			escape_timer += delta
+			while escape_timer >= maxf(escape_pixel_seconds, 0.001) and y_offset > -G.Box_W:
+				escape_timer -= maxf(escape_pixel_seconds, 0.001)
+				y_offset -= 1
+			position.y = y + y_offset
+			if y_offset <= -G.Box_W:
+				escape_timer = 0.0
+				escape_phase = EscapePhase.STEP_OUT
+				ANIM.switch(_walk_floor)
+		EscapePhase.STEP_OUT:
+			if escape_direction == 0:
+				escape_direction = choose_escape_direction()
+			if escape_direction == 0 or not escape_cell_open(Vector2i(xi + escape_direction, yi - 1)):
+				ANIM.pause()
+				return
+			ANIM.resume()
+			ANIM.process(delta)
+			Body.scale.x = -escape_direction
+			escape_timer += delta
+			while escape_timer >= maxf(escape_pixel_seconds, 0.001) and absi(x_offset) < G.Box_W:
+				escape_timer -= maxf(escape_pixel_seconds, 0.001)
+				x_offset += escape_direction
+			position.x = x + x_offset
+			if absi(x_offset) >= G.Box_W:
+				G.GAME.GRID[yi][xi] = G.Tile.TRAP
+				xi += escape_direction
+				yi -= 1
+				x += escape_direction * G.Box_W
+				y -= G.Box_W
+				x_offset = 0
+				y_offset = 0
+				update_cell_info()
+				var below:int = G.GAME.GRID[yi + 1][xi]
+				if below < G.Tile.LADDER:
+					enter_state(STATE_FALLING)
+				else:
+					enter_state(STATE_WALK_FLOOR)
+
 
 # methods~
 func _ready() -> void:
@@ -47,9 +170,7 @@ func _process(delta: float) -> void:
 		return
 	else:
 		if state == STATE_TRAPPED:
-			#if ANIM.anim_speed == 0:
-				#enter_state(STATE_DIE)
-				#is_empty_cell = false
+			process_trap_escape(delta)
 			return
 		else:
 			if state == STATE_RESPAWN:

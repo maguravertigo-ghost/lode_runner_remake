@@ -401,6 +401,7 @@ func process_falling(delta: float) -> void:
 				else:
 					# enter Trapped state~
 					enter_state(STATE_TRAPPED)
+					(self as Bot_class).begin_trap_escape()
 					G.GAME.GRID[yi][xi] = G.Tile.SOLID
 					if !playable: # BOT case - if has gold~ in his posket
 						if (self as Bot_class).gold_pocket == 1:
