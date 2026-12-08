@@ -3,5 +3,3 @@ res://ASSETS/SHADERS/contour.gdshader
 res://SCENES/object.tscn
 res://SCENES/player.tscn
 res://SCENES/bot.tscn
-res://SCRIPTS/CHARACTER/Animation.gd
-res://SCRIPTS/CHARACTER/Bot.gd
