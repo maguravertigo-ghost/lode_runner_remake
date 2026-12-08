@@ -1,0 +1,72 @@
+# Diagnostic reverse wave field. Edges describe the current grid movement
+# rules; it does not drive the bots while manual collision testing is active.
+extends RefCounted
+
+const DIRECTIONS:Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
+var distances:Array[PackedInt32Array] = []
+
+func in_bounds(cell:Vector2i) -> bool:
+	return cell.x >= 0 and cell.x < G.Columns and cell.y >= 0 and cell.y < G.Rows
+
+func walkable(game, cell:Vector2i) -> bool:
+	if not in_bounds(cell):
+		return false
+	var tile:int = game.GRID[cell.y][cell.x]
+	return tile != G.Tile.BRICKS and tile != G.Tile.SOLID
+
+func can_step(game, start:Vector2i, finish:Vector2i) -> bool:
+	if not walkable(game, start) or not walkable(game, finish):
+		return false
+	var direction:Vector2i = finish - start
+	var tile:int = game.GRID[start.y][start.x]
+	var below:Vector2i = start + Vector2i.DOWN
+	var below_tile:int = G.Tile.SOLID
+	if in_bounds(below):
+		below_tile = game.GRID[below.y][below.x]
+	if direction == Vector2i.UP:
+		return tile == G.Tile.LADDER
+	if direction == Vector2i.DOWN:
+		return tile == G.Tile.LADDER or tile == G.Tile.TUBE or tile == G.Tile.TRAP or below_tile <= G.Tile.LADDER
+	if direction == Vector2i.LEFT or direction == Vector2i.RIGHT:
+		return tile == G.Tile.LADDER or tile == G.Tile.TUBE or (tile != G.Tile.TRAP and below_tile >= G.Tile.LADDER)
+	return false
+
+func recalculate(game, goal:Vector2i) -> void:
+	distances.clear()
+	for row in G.Rows:
+		var line:PackedInt32Array = PackedInt32Array()
+		line.resize(G.Columns)
+		line.fill(-1)
+		distances.append(line)
+	if not walkable(game, goal):
+		return
+	var queue:Array[Vector2i] = [goal]
+	distances[goal.y][goal.x] = 0
+	var head:int = 0
+	while head < queue.size():
+		var current:Vector2i = queue[head]
+		head += 1
+		for direction:Vector2i in DIRECTIONS:
+			var previous:Vector2i = current + direction
+			if in_bounds(previous) and distances[previous.y][previous.x] == -1 and can_step(game, previous, current):
+				distances[previous.y][previous.x] = distances[current.y][current.x] + 1
+				queue.append(previous)
+
+func make_path(game, start:Vector2i) -> Array[Vector2i]:
+	var path:Array[Vector2i] = []
+	if not in_bounds(start) or distances.is_empty() or distances[start.y][start.x] < 0:
+		return path
+	var cell:Vector2i = start
+	path.append(cell)
+	while distances[cell.y][cell.x] > 0:
+		var next:Vector2i = cell
+		for direction:Vector2i in DIRECTIONS:
+			var candidate:Vector2i = cell + direction
+			if in_bounds(candidate) and distances[candidate.y][candidate.x] == distances[cell.y][cell.x] - 1 and can_step(game, cell, candidate):
+				next = candidate
+				break
+		if next == cell:
+			break
+		path.append(next)
+		cell = next
+	return path

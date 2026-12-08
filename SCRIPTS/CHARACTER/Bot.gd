@@ -9,6 +9,7 @@ var gold_blink_timer:float = 0.0
 var gold_blink_visible:bool = false
 
 var is_empty_cell:bool = false
+var waiting_for_bot:bool = false
 
 # Escape timings can be tuned in the inspector without changing normal movement.
 @export var trapped_wait_seconds:float = 0.7
@@ -143,6 +144,42 @@ func process_trap_escape(delta:float) -> void:
 					enter_state(STATE_WALK_FLOOR)
 
 
+func blocked_by_other_bot(direction:Vector2) -> bool:
+	if direction == Vector2.ZERO:
+		return false
+	var next_position:Vector2 = position + direction
+	for other:Bot_class in G.GAME.BOTS_ARR:
+		if not is_instance_valid(other) or other == self:
+			continue
+		if other.state == STATE_DIE or other.state == STATE_RESPAWN:
+			continue
+		# Trapped bots are handled as floor by process_falling, not as an
+		# airborne blocking character.
+		if state == STATE_FALLING and other.state == STATE_TRAPPED:
+			continue
+		var now:Vector2 = position - other.position
+		var next:Vector2 = next_position - other.position
+		if absf(next.x) < G.Box_W and absf(next.y) < G.Box_W:
+			# Allow already-overlapping bots to separate, but not approach.
+			if next.length_squared() < now.length_squared():
+				return true
+	return false
+
+func intended_motion() -> Vector2:
+	if state == STATE_FALLING:
+		return Vector2(0, fall_speed)
+	# Base movement gives valid vertical movement priority over horizontal.
+	if y_dir != 0:
+		var above_or_below:int = yi + y_dir
+		if above_or_below >= 0 and above_or_below < G.Rows:
+			var next_tile:int = G.GAME.GRID[above_or_below][xi]
+			if y_dir < 0 and (state == STATE_WALK_LADDER or current_cell == G.Tile.LADDER):
+				return Vector2(0, -move_speed)
+			if y_dir > 0 and (state == STATE_WALK_LADDER or current_cell == G.Tile.LADDER or next_tile == G.Tile.LADDER):
+				return Vector2(0, move_speed)
+	return Vector2(x_dir * move_speed, 0)
+
+
 # methods~
 func _ready() -> void:
 	#state = undefined
@@ -219,5 +256,13 @@ func process_bot(delta: float) -> void:
 		face_dir = -x_dir
 		Body.scale.x = face_dir
 	
-	# Вызываем базовый метод движения
+	# Pause on the current animation frame until the other bot moves away.
+	if blocked_by_other_bot(intended_motion()):
+		if not waiting_for_bot:
+			ANIM.pause()
+		waiting_for_bot = true
+		return
+	if waiting_for_bot:
+		waiting_for_bot = false
+		ANIM.resume()
 	move(delta)

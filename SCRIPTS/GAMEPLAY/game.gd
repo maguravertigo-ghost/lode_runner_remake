@@ -37,6 +37,16 @@ var Player_link:Hero_class
 var BOTS_ARR:Array[Bot_class]
 var GOLD_ARR:Array = []
 
+# Round-robin diagnostic path pool: one bot route per interval.
+const BotPaths = preload("res://SCRIPTS/GAMEPLAY/bot_paths.gd")
+@export var bot_path_interval:float = 0.1
+var bot_pathfinder = BotPaths.new()
+var bot_debug_paths:Dictionary = {}
+var bot_path_cursor:int = 0
+var bot_path_timer:float = 0.0
+var bot_path_goal:Vector2i = Vector2i(-1, -1)
+var bot_path_grid_hash:int = 0
+
 var Effects_ARR:Array = ["particles_A", "particles_B", "particles_C"]
 
 # methods~
@@ -60,6 +70,7 @@ func _ready() -> void:
 	G.GAME.update_hud(LIVES, 0, GOLD_TOTAL, BOT_TOTAL)
 
 func _process(delta: float) -> void:
+	update_bot_path_pool(delta)
 	# A bot arriving while a brick is dissolving cancels the dig.
 	for cell:Vector2i in dissolving_holes.keys():
 		var hole:Object_class = dissolving_holes[cell]
@@ -74,6 +85,29 @@ func _process(delta: float) -> void:
 			Regen_Hole_in_the_floor(counter.index_pos)
 			HOLES_ARR.remove_at(index)
 			counter.free()
+
+func update_bot_path_pool(delta:float) -> void:
+	if not is_instance_valid(Player_link) or BOTS_ARR.is_empty():
+		return
+	bot_path_timer += delta
+	if bot_path_timer < maxf(bot_path_interval, 0.001):
+		return
+	bot_path_timer = 0.0
+	var goal:Vector2i = cell_from_position(Player_link.position)
+	var grid_hash:int = hash(GRID)
+	if goal != bot_path_goal or grid_hash != bot_path_grid_hash or bot_pathfinder.distances.is_empty():
+		bot_pathfinder.recalculate(self, goal)
+		bot_path_goal = goal
+		bot_path_grid_hash = grid_hash
+		# Never display routes computed for the previous room topology or goal.
+		bot_debug_paths.clear()
+	bot_path_cursor %= BOTS_ARR.size()
+	var bot:Bot_class = BOTS_ARR[bot_path_cursor]
+	bot_path_cursor = (bot_path_cursor + 1) % BOTS_ARR.size()
+	if is_instance_valid(bot) and bot.state != Character_class.STATE_DIE and bot.state != Character_class.STATE_RESPAWN and bot.state != Character_class.STATE_TRAPPED:
+		bot_debug_paths[bot] = bot_pathfinder.make_path(self, cell_from_position(bot.position))
+	else:
+		bot_debug_paths.erase(bot)
 
 func cell_from_position(pos:Vector2) -> Vector2i:
 	return Vector2i(floori(pos.x / G.Box_W), floori(pos.y / G.Box_W))

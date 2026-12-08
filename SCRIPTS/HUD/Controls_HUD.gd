@@ -35,6 +35,10 @@ func _ready() -> void:
 	All_States_ARR = Character_class.States.keys()
 	
 	Hide_ALL_Buttons()
+	var version_label:Label = Label.new()
+	version_label.name = "VersionLabel"
+	version_label.text = "v0.2.1-dev | C: paths | manual bots"
+	VBOX_Container.add_child(version_label)
 	
 	G.GAME.Debug_Window.visible = !false # start value- hide window~
 

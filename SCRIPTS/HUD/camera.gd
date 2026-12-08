@@ -54,6 +54,9 @@ var Debug_draw_grid:bool = false
 
 # constructor
 func _ready() -> void:
+	var path_overlay:Node2D = preload("res://SCRIPTS/HUD/bot_paths_overlay.gd").new()
+	path_overlay.z_index = 100
+	add_child(path_overlay)
 	var container_base_size:Vector2 = Frame_Container.custom_minimum_size
 	var container_scale:Vector2 = Vector2.ONE #Frame_Container.scale
 	W = container_base_size.x * container_scale.x
