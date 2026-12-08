@@ -67,6 +67,8 @@ var x_dir: int = 0
 var y_dir: int = 0
 var face_dir: int = 1
 var at_center: bool = true
+# Used only when a bot steps sideways to clear a falling bot's column.
+var preserve_vertical_offset:bool = false
 
 var step_timer: float = 0.0
 var stop_timer: float = 0.0
@@ -323,7 +325,7 @@ func move(delta: float) -> void:
 		x_offset += x_dir * move_speed
 		is_moving = true
 		
-		if y_offset == 0:
+		if y_offset == 0 or preserve_vertical_offset:
 			pass
 		else: # align by y-axis~
 			if y_offset > 0:

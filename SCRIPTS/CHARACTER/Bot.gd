@@ -17,6 +17,9 @@ var ai_direction:Vector2i = Vector2i.ZERO
 var queue_wait_time:float = 0.0
 var detour_cells:Array[Vector2i] = []
 var detour_goal:Vector2i = Vector2i(-1, -1)
+# Temporary side step when a falling bot has priority over a ladder user.
+var priority_target:Vector2i = Vector2i(-1, -1)
+var priority_faller:Bot_class = null
 
 # Escape timings can be tuned in the inspector without changing normal movement.
 @export var trapped_wait_seconds:float = 0.7
@@ -30,6 +33,7 @@ var shake_step:int = 0
 var escape_direction:int = 0
 
 func begin_trap_escape() -> void:
+	clear_priority_step()
 	ai_target_cell = Vector2i(-1, -1)
 	ai_direction = Vector2i.ZERO
 	G.GAME.clear_bot_step(self)
@@ -180,6 +184,56 @@ func blocking_bot(direction:Vector2) -> Bot_class:
 			return other
 	return null
 
+func clear_priority_step() -> void:
+	priority_target = Vector2i(-1, -1)
+	priority_faller = null
+	preserve_vertical_offset = false
+
+func try_clear_falling_column(faller:Bot_class) -> bool:
+	if not is_instance_valid(faller) or faller.state != STATE_FALLING:
+		return false
+	if state == STATE_FALLING or state == STATE_TRAPPED or state == STATE_DIE or state == STATE_RESPAWN:
+		return false
+	if priority_target != Vector2i(-1, -1):
+		return priority_faller == faller
+	# A falling bot must actually be above this bot and in its column.
+	if faller.position.y >= position.y or absf(faller.position.x - position.x) >= G.Box_W:
+		return false
+	var cell:Vector2i = Vector2i(xi, yi)
+	var directions:Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT]
+	# Prefer the side already faced when both sides are available.
+	if Body.scale.x < 0:
+		directions.reverse()
+	for direction:Vector2i in directions:
+		var target:Vector2i = cell + direction
+		if not G.GAME.bot_pathfinder.can_step(G.GAME, cell, target):
+			continue
+		# Do not enter a real wall, PIT, another bot, or a reserved destination.
+		var tile:int = G.GAME.GRID[target.y][target.x]
+		if tile == G.Tile.BRICKS or tile == G.Tile.SOLID or tile == G.Tile.PIT or bot_blocks_cell(target):
+			continue
+		if not G.GAME.request_bot_step(self, target):
+			continue
+		priority_target = target
+		priority_faller = faller
+		preserve_vertical_offset = true
+		ai_target_cell = target
+		ai_direction = direction
+		detour_cells.clear()
+		return true
+	return false
+
+func priority_step_complete() -> bool:
+	return priority_target != Vector2i(-1, -1) and xi == priority_target.x and x_offset == 0
+
+func wait_for_priority_faller() -> bool:
+	if not priority_step_complete() or not is_instance_valid(priority_faller):
+		return false
+	if priority_faller.state != STATE_FALLING:
+		return false
+	# Stay aside until the falling body has passed our height or column.
+	return priority_faller.position.y < position.y + G.Box_W and absf(priority_faller.position.x - position.x) < G.Box_W * 2
+
 # Predict the displacement made by the existing movement step.
 func intended_motion() -> Vector2:
 	if state == STATE_FALLING:
@@ -193,7 +247,10 @@ func intended_motion() -> Vector2:
 				return Vector2(-signi(x_offset) * mini(absi(x_offset), move_speed), -move_speed)
 			if y_dir > 0 and (state == STATE_WALK_LADDER or current_cell == G.Tile.LADDER or next_tile == G.Tile.LADDER):
 				return Vector2(-signi(x_offset) * mini(absi(x_offset), move_speed), move_speed)
-	return Vector2(x_dir * move_speed, -signi(y_offset) * mini(absi(y_offset), move_speed) if x_dir != 0 else 0)
+	var align_y:int = 0
+	if x_dir != 0 and not preserve_vertical_offset:
+		align_y = -signi(y_offset) * mini(absi(y_offset), move_speed)
+	return Vector2(x_dir * move_speed, align_y)
 
 
 # methods~
@@ -233,9 +290,17 @@ func update_gold_blink(delta:float) -> void:
 
 func update_ai_direction() -> void:
 	if state == STATE_FALLING:
+		clear_priority_step()
 		G.GAME.clear_bot_step(self)
 		detour_cells.clear()
 		return
+	if priority_target != Vector2i(-1, -1):
+		if not priority_step_complete() or wait_for_priority_faller():
+			return
+		clear_priority_step()
+		G.GAME.clear_bot_step(self)
+		ai_target_cell = Vector2i(-1, -1)
+		ai_direction = Vector2i.ZERO
 	if x_offset != 0 or y_offset != 0:
 		return
 	var current:Vector2i = Vector2i(xi, yi)
@@ -286,6 +351,7 @@ func process_bot(delta: float) -> void:
 				enter_state(STATE_DIE)
 	# Считываем направления из глобальных флагов (установленных Controls_HUD)
 	if state == STATE_DIE:
+		clear_priority_step()
 		G.GAME.clear_bot_step(self)
 		detour_cells.clear()
 		queue_wait_time = 0.0
@@ -322,7 +388,30 @@ func process_bot(delta: float) -> void:
 	if x_offset == 0 and y_offset == 0 and gold_pocket == 0:
 		G.GAME.GOLD_get(self, Vector2i(xi, yi))
 
+	if state != STATE_FALLING and priority_step_complete():
+		if wait_for_priority_faller():
+			if not waiting_for_bot:
+				ANIM.pause()
+			waiting_for_bot = true
+			return
+		# Complete the original cell alignment after the column is clear.
+		if y_offset != 0:
+			var align_step:int = -signi(y_offset) * mini(absi(y_offset), move_speed)
+			if blocking_bot(Vector2(0, align_step)) == null:
+				if movement_delay > 0:
+					movement_delay -= 1
+				else:
+					movement_delay = 1
+					y_offset += align_step
+					position.y = y + y_offset
+			ANIM.pause()
+			return
 	update_ai_direction()
+	if wait_for_priority_faller():
+		if not waiting_for_bot:
+			ANIM.pause()
+		waiting_for_bot = true
+		return
 	x_dir = ai_direction.x
 	y_dir = ai_direction.y
 	
@@ -348,6 +437,10 @@ func process_bot(delta: float) -> void:
 	# another body physically occupies the space below.
 	var blocker:Bot_class = blocking_bot(intended_motion())
 	if blocker != null:
+		if state == STATE_FALLING:
+			blocker.try_clear_falling_column(self)
+		elif blocker.state == STATE_FALLING:
+			try_clear_falling_column(blocker)
 		if not waiting_for_bot:
 			ANIM.pause()
 		waiting_for_bot = true

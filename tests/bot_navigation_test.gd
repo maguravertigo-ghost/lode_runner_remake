@@ -45,6 +45,31 @@ func _initialize() -> void:
 	check(first.blocking_bot(Vector2(1, 0)) == second, "Bots must not enter an occupied body")
 	first.position = Vector2(9, 8)
 	check(first.blocking_bot(Vector2(-1, 0)) == null, "Overlapping bots must be allowed to separate")
+	# A bot on a ladder should reserve a side cell and wait for the falling
+	# bot to pass, rather than overlap it or reverse in the column.
+	game.PATH_GRID[2][2] = G.Tile.LADDER
+	for row:PackedInt32Array in game.PATH_GRID:
+		game.GRID.append(row.duplicate())
+	first.position = Vector2(40, 24)
+	first.state = first.STATE_FALLING
+	second.position = Vector2(40, 40)
+	second.xi = 2
+	second.yi = 2
+	second.x = 40
+	second.y = 40
+	second.state = second.STATE_WALK_LADDER
+	second.Body = AnimatedSprite2D.new()
+	check(second.try_clear_falling_column(first), "Ladder bot should choose a free side cell")
+	check(second.priority_target == Vector2i(1, 2), "Side-step should reserve the available adjacent cell")
+	second.position = Vector2(24, 40)
+	second.xi = 1
+	second.x_offset = 0
+	check(first.blocking_bot(Vector2(0, 1)) == null, "Falling bot should be able to pass after the side-step")
+	check(second.wait_for_priority_faller(), "Side-stepping bot should wait for the faller")
+	first.position.y = 57
+	check(not second.wait_for_priority_faller(), "Side-stepping bot should resume once the faller passes")
+	game.clear_bot_step(second)
+	second.Body.free()
 	G.GAME = null
 	first.ANIM.free()
 	second.ANIM.free()
