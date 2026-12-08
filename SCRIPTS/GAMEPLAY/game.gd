@@ -129,7 +129,7 @@ func update_bot_path_pool(delta:float) -> void:
 		return
 	# Refresh the shared field immediately on a cell change. Individual
 	# routes are diagnostic only and may be refreshed round-robin.
-	var goal:Vector2i = bot_pathfinder.project_goal(self, cell_from_position(Player_link.position))
+	var goal:Vector2i = bot_pathfinder.player_goal(self, Player_link)
 	if goal != bot_path_goal or bot_pathfinder.distances.is_empty():
 		bot_pathfinder.recalculate(self, goal)
 		bot_path_goal = goal

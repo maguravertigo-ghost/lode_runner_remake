@@ -53,11 +53,38 @@ func _initialize() -> void:
 	check(first.blocking_bot(Vector2(1, 0)) == second, "Bots must not enter an occupied body")
 	first.position = Vector2(9, 8)
 	check(first.blocking_bot(Vector2(-1, 0)) == null, "Overlapping bots must be allowed to separate")
+	# Predict the landing through live holes, but target their entrance on
+	# the original navigation map. No shortcut is added through brick cells.
+	# Grid is initialized below from PATH_GRID for the remaining tests.
 	# A bot on a ladder should reserve a side cell and wait for the falling
 	# bot to pass, rather than overlap it or reverse in the column.
 	game.PATH_GRID[2][2] = G.Tile.LADDER
 	for row:PackedInt32Array in game.PATH_GRID:
 		game.GRID.append(row.duplicate())
+	var falling_hero:Hero_class = Hero_class.new()
+	falling_hero.xi = 8
+	falling_hero.yi = 2
+	falling_hero.position = Vector2(136, 40)
+	falling_hero.state = falling_hero.STATE_FALLING
+	game.PATH_GRID[3][8] = G.Tile.BRICKS
+	game.PATH_GRID[4][8] = G.Tile.BRICKS
+	game.GRID[3][8] = G.Tile.TRAP
+	game.GRID[4][8] = G.Tile.TRAP
+	game.GRID[5][8] = G.Tile.SOLID
+	check(paths.predict_fall_landing(game, falling_hero) == Vector2i(8, 4), "Fall prediction should stop on solid support")
+	check(paths.player_goal(game, falling_hero) == Vector2i(8, 2), "A dug shaft should target its original-map entrance")
+	falling_hero.yi = 4
+	falling_hero.position = Vector2(136, 72)
+	falling_hero.state = falling_hero.STATE_IDLE
+	check(paths.player_goal(game, falling_hero) == Vector2i(8, 2), "A landed hero in a hole should remain a target above the hole")
+	falling_hero.xi = 9
+	falling_hero.yi = 1
+	falling_hero.position = Vector2(152, 24)
+	falling_hero.state = falling_hero.STATE_FALLING
+	game.GRID[3][9] = G.Tile.TUBE
+	check(paths.predict_fall_landing(game, falling_hero) == Vector2i(9, 3), "A falling hero should be predicted to catch a tube")
+	falling_hero.ANIM.free()
+	falling_hero.free()
 	# A falling body protects its free next cell, without stealing a cell
 	# already reserved by a walker or stopping an occupant from leaving.
 	first.position = Vector2(56, 24)

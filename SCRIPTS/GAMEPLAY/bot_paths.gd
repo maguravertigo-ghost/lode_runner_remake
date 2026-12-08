@@ -59,6 +59,46 @@ func project_goal(game, goal:Vector2i) -> Vector2i:
 			queue.append(candidate)
 	return Vector2i(-1, -1)
 
+# Predict only the current vertical fall using the live grid. This is not a
+# player route: input, new holes and moving bots may change the landing later.
+func predict_fall_landing(game, hero:Hero_class) -> Vector2i:
+	var cell:Vector2i = Vector2i(hero.xi, hero.yi)
+	if not in_bounds(cell):
+		return game.cell_from_position(hero.position)
+	while cell.y + 1 < G.Rows:
+		var below:Vector2i = cell + Vector2i.DOWN
+		var below_tile:int = game.GRID[below.y][below.x]
+		if below_tile == G.Tile.BRICKS or below_tile == G.Tile.SOLID or game.trapped_bot_at(below):
+			return cell
+		cell = below
+		# The movement code catches tubes on entry and lands above ladder or
+		# solid support after entering a new cell.
+		if game.GRID[cell.y][cell.x] == G.Tile.TUBE:
+			return cell
+		if cell.y + 1 >= G.Rows:
+			return cell
+		below = cell + Vector2i.DOWN
+		below_tile = game.GRID[below.y][below.x]
+		if below_tile > G.Tile.TUBE or game.trapped_bot_at(below):
+			return cell
+	return cell
+
+# Map a landing in dug bricks to the entrance directly above the hole. The
+# bot field stays on the original map: it will still physically fall into a
+# hole, but will not navigate through the altered brick as a shortcut.
+func player_goal(game, hero:Hero_class) -> Vector2i:
+	var cell:Vector2i = game.cell_from_position(hero.position)
+	if hero.state == Character_class.STATE_FALLING:
+		cell = predict_fall_landing(game, hero)
+	if not in_bounds(cell):
+		return project_goal(game, cell)
+	var entrance:Vector2i = cell
+	while entrance.y > 0 and game.PATH_GRID[entrance.y][entrance.x] == G.Tile.BRICKS and game.GRID[entrance.y][entrance.x] == G.Tile.TRAP:
+		entrance.y -= 1
+	if walkable(game, entrance):
+		return entrance
+	return project_goal(game, cell)
+
 func distance_at(cell:Vector2i) -> int:
 	if not in_bounds(cell) or distances.is_empty():
 		return -1
