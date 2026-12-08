@@ -3,3 +3,10 @@ res://ASSETS/SHADERS/contour.gdshader
 res://SCENES/object.tscn
 res://SCENES/player.tscn
 res://SCENES/bot.tscn
+res://SCRIPTS/CHARACTER/Bot.gd
+res://SCRIPTS/CHARACTER/Hero.gd
+res://SCRIPTS/GAMEPLAY/bot_paths.gd
+res://SCRIPTS/GAMEPLAY/game.gd
+res://SCRIPTS/HUD/camera.gd
+res://SCRIPTS/HUD/Controls_HUD.gd
+res://tests/bot_navigation_test.gd
