@@ -13,6 +13,7 @@ var waiting_for_bot:bool = false
 # A selected grid step stays active until the bot reaches its cell center.
 var ai_target_cell:Vector2i = Vector2i(-1, -1)
 var ai_direction:Vector2i = Vector2i.ZERO
+var yield_target_cell:Vector2i = Vector2i(-1, -1)
 
 # Escape timings can be tuned in the inspector without changing normal movement.
 @export var trapped_wait_seconds:float = 0.7
@@ -28,6 +29,7 @@ var escape_direction:int = 0
 func begin_trap_escape() -> void:
 	ai_target_cell = Vector2i(-1, -1)
 	ai_direction = Vector2i.ZERO
+	yield_target_cell = Vector2i(-1, -1)
 	escape_phase = EscapePhase.WAIT
 	escape_timer = 0.0
 	shake_step = 0
@@ -149,9 +151,9 @@ func process_trap_escape(delta:float) -> void:
 					enter_state(STATE_WALK_FLOOR)
 
 
-func blocked_by_other_bot(direction:Vector2) -> bool:
+func blocking_bot(direction:Vector2) -> Bot_class:
 	if direction == Vector2.ZERO:
-		return false
+		return null
 	var next_position:Vector2 = position + direction
 	for other:Bot_class in G.GAME.BOTS_ARR:
 		if not is_instance_valid(other) or other == self:
@@ -168,7 +170,38 @@ func blocked_by_other_bot(direction:Vector2) -> bool:
 		if absf(next.x) < G.Box_W and absf(next.y) < G.Box_W:
 			# Allow already-overlapping bots to separate, but not approach.
 			if next.length_squared() < now.length_squared():
-				return true
+				return other
+	return null
+
+# Falling takes priority; otherwise the stable pool order breaks ties.
+func has_priority_over(other:Bot_class) -> bool:
+	if state == STATE_FALLING and other.state != STATE_FALLING:
+		return true
+	if other.state == STATE_FALLING and state != STATE_FALLING:
+		return false
+	if state == STATE_FALLING and other.state == STATE_FALLING and position.y != other.position.y:
+		return position.y > other.position.y
+	return G.GAME.BOTS_ARR.find(self) < G.GAME.BOTS_ARR.find(other)
+
+func try_yield_to(other:Bot_class) -> bool:
+	if state == STATE_FALLING or state == STATE_TRAPPED or state == STATE_DIE or state == STATE_RESPAWN:
+		return false
+	if yield_target_cell != Vector2i(-1, -1):
+		return true
+	var relative:Vector2 = position - other.position
+	var directions:Array[Vector2i] = []
+	if absf(relative.x) >= absf(relative.y):
+		directions = [Vector2i(-1 if relative.x < 0 else 1, 0), Vector2i.UP, Vector2i.DOWN]
+	else:
+		directions = [Vector2i(0, -1 if relative.y < 0 else 1), Vector2i.LEFT, Vector2i.RIGHT]
+	var cell:Vector2i = Vector2i(xi, yi)
+	for direction:Vector2i in directions:
+		var target:Vector2i = cell + direction
+		if G.GAME.bot_pathfinder.can_step(G.GAME, cell, target) and not bot_blocks_cell(target):
+			yield_target_cell = target
+			ai_target_cell = target
+			ai_direction = direction
+			return true
 	return false
 
 func intended_motion() -> Vector2:
@@ -223,25 +256,24 @@ func update_gold_blink(delta:float) -> void:
 
 func update_ai_direction() -> void:
 	if state == STATE_FALLING:
-		# Preserve the direction of the step which led off the edge while the
-		# existing falling code aligns the bot to the column center.
+		yield_target_cell = Vector2i(-1, -1)
 		return
 	if x_offset != 0 or y_offset != 0:
 		return
 	var current:Vector2i = Vector2i(xi, yi)
+	if yield_target_cell != Vector2i(-1, -1):
+		if current != yield_target_cell:
+			return
+		yield_target_cell = Vector2i(-1, -1)
 	if ai_target_cell != Vector2i(-1, -1) and ai_target_cell != current:
 		if G.GAME.bot_pathfinder.can_step(G.GAME, current, ai_target_cell):
 			return
 	ai_target_cell = Vector2i(-1, -1)
 	ai_direction = Vector2i.ZERO
-	var path:Array = G.GAME.bot_debug_paths.get(self, [])
-	for index in range(path.size() - 1):
-		if path[index] == current:
-			var next:Vector2i = path[index + 1]
-			if G.GAME.bot_pathfinder.can_step(G.GAME, current, next):
-				ai_target_cell = next
-				ai_direction = next - current
-			break
+	var next:Vector2i = G.GAME.bot_pathfinder.next_step(G.GAME, current)
+	if next != current:
+		ai_target_cell = next
+		ai_direction = next - current
 
 func process_bot(delta: float) -> void:
 	# The center, not the stored escape-cell coordinates, determines whether
@@ -255,6 +287,7 @@ func process_bot(delta: float) -> void:
 				enter_state(STATE_DIE)
 	# Считываем направления из глобальных флагов (установленных Controls_HUD)
 	if state == STATE_DIE:
+		yield_target_cell = Vector2i(-1, -1)
 		ai_target_cell = Vector2i(-1, -1)
 		ai_direction = Vector2i.ZERO
 		#prints("state == STATE_DIE ~ ", ANIM.anim_speed)
@@ -297,7 +330,16 @@ func process_bot(delta: float) -> void:
 		Body.scale.x = face_dir
 	
 	# Pause on the current animation frame until the other bot moves away.
-	if blocked_by_other_bot(intended_motion()):
+	var blocker:Bot_class = blocking_bot(intended_motion())
+	if blocker != null:
+		# Do not push a bot simply walking ahead in the same direction.
+		# Resolve head-on and crossing approaches, including ladder entrances.
+		var conflict:bool = intended_motion().dot(blocker.intended_motion()) <= 0
+		if conflict or state == STATE_FALLING or blocker.state == STATE_FALLING:
+			if has_priority_over(blocker):
+				blocker.try_yield_to(self)
+			else:
+				try_yield_to(blocker)
 		if not waiting_for_bot:
 			ANIM.pause()
 		waiting_for_bot = true

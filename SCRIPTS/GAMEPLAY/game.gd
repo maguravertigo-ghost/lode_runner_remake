@@ -21,6 +21,8 @@ var BOT_TOTAL:int = 0
 var SCORE:int = G.ZERO # ???
 
 var GRID:Array[PackedInt32Array] = []
+# Immutable navigation terrain: dug holes and trapped bots must not change it.
+var PATH_GRID:Array[PackedInt32Array] = []
 var GOLD_GRID:Array[PackedInt32Array] = []
 
 @export var hole_open_seconds:float = 160.0 / 60.0
@@ -45,7 +47,6 @@ var bot_debug_paths:Dictionary = {}
 var bot_path_cursor:int = 0
 var bot_path_timer:float = 0.0
 var bot_path_goal:Vector2i = Vector2i(-1, -1)
-var bot_path_grid_hash:int = 0
 
 var Effects_ARR:Array = ["particles_A", "particles_B", "particles_C"]
 
@@ -66,6 +67,14 @@ func _ready() -> void:
 	
 	# init level~
 	Init_Stage()
+	PATH_GRID.clear()
+	for row:PackedInt32Array in GRID:
+		PATH_GRID.append(row.duplicate())
+	# The concealed exit does not become a ladder until it is revealed.
+	for row in G.Rows:
+		for column in G.Columns:
+			if PATH_GRID[row][column] == G.Tile.WIN_LADDER:
+				PATH_GRID[row][column] = G.EMPTY_CELL
 	
 	G.GAME.update_hud(LIVES, 0, GOLD_TOTAL, BOT_TOTAL)
 
@@ -87,20 +96,18 @@ func _process(delta: float) -> void:
 			counter.free()
 
 func update_bot_path_pool(delta:float) -> void:
-	if not is_instance_valid(Player_link) or BOTS_ARR.is_empty():
+	if not is_instance_valid(Player_link) or BOTS_ARR.is_empty() or PATH_GRID.is_empty():
 		return
+	# Refresh the shared field immediately on a cell change. Individual
+	# routes are diagnostic only and may be refreshed round-robin.
+	var goal:Vector2i = bot_pathfinder.project_goal(self, cell_from_position(Player_link.position))
+	if goal != bot_path_goal or bot_pathfinder.distances.is_empty():
+		bot_pathfinder.recalculate(self, goal)
+		bot_path_goal = goal
 	bot_path_timer += delta
 	if bot_path_timer < maxf(bot_path_interval, 0.001):
 		return
 	bot_path_timer = 0.0
-	var goal:Vector2i = cell_from_position(Player_link.position)
-	var grid_hash:int = hash(GRID)
-	if goal != bot_path_goal or grid_hash != bot_path_grid_hash or bot_pathfinder.distances.is_empty():
-		bot_pathfinder.recalculate(self, goal)
-		bot_path_goal = goal
-		bot_path_grid_hash = grid_hash
-		# Never display routes computed for the previous room topology or goal.
-		bot_debug_paths.clear()
 	bot_path_cursor %= BOTS_ARR.size()
 	var bot:Bot_class = BOTS_ARR[bot_path_cursor]
 	bot_path_cursor = (bot_path_cursor + 1) % BOTS_ARR.size()

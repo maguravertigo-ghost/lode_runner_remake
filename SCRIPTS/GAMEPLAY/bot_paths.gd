@@ -11,18 +11,18 @@ func in_bounds(cell:Vector2i) -> bool:
 func walkable(game, cell:Vector2i) -> bool:
 	if not in_bounds(cell):
 		return false
-	var tile:int = game.GRID[cell.y][cell.x]
+	var tile:int = game.PATH_GRID[cell.y][cell.x]
 	return tile != G.Tile.BRICKS and tile != G.Tile.SOLID
 
 func can_step(game, start:Vector2i, finish:Vector2i) -> bool:
 	if not walkable(game, start) or not walkable(game, finish):
 		return false
 	var direction:Vector2i = finish - start
-	var tile:int = game.GRID[start.y][start.x]
+	var tile:int = game.PATH_GRID[start.y][start.x]
 	var below:Vector2i = start + Vector2i.DOWN
 	var below_tile:int = G.Tile.SOLID
 	if in_bounds(below):
-		below_tile = game.GRID[below.y][below.x]
+		below_tile = game.PATH_GRID[below.y][below.x]
 	if direction == Vector2i.UP:
 		return tile == G.Tile.LADDER
 	if direction == Vector2i.DOWN:
@@ -30,6 +30,40 @@ func can_step(game, start:Vector2i, finish:Vector2i) -> bool:
 	if direction == Vector2i.LEFT or direction == Vector2i.RIGHT:
 		return tile == G.Tile.LADDER or tile == G.Tile.TUBE or (tile != G.Tile.TRAP and below_tile >= G.Tile.LADDER)
 	return false
+
+# If the player is in a newly dug brick cell, aim at the nearest original
+# walkable cell, preferring the space above the hole.
+func project_goal(game, goal:Vector2i) -> Vector2i:
+	if not in_bounds(goal):
+		return Vector2i(-1, -1)
+	if walkable(game, goal):
+		return goal
+	var queue:Array[Vector2i] = [goal]
+	var visited:Dictionary = {goal: true}
+	var head:int = 0
+	var directions:Array[Vector2i] = [Vector2i.UP, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.DOWN]
+	while head < queue.size():
+		var cell:Vector2i = queue[head]
+		head += 1
+		for direction:Vector2i in directions:
+			var candidate:Vector2i = cell + direction
+			if not in_bounds(candidate) or visited.has(candidate):
+				continue
+			if walkable(game, candidate):
+				return candidate
+			visited[candidate] = true
+			queue.append(candidate)
+	return Vector2i(-1, -1)
+
+# One O(4) choice from the current field, independent of debug route updates.
+func next_step(game, start:Vector2i) -> Vector2i:
+	if not in_bounds(start) or distances.is_empty() or distances[start.y][start.x] <= 0:
+		return start
+	for direction:Vector2i in DIRECTIONS:
+		var candidate:Vector2i = start + direction
+		if in_bounds(candidate) and distances[candidate.y][candidate.x] == distances[start.y][start.x] - 1 and can_step(game, start, candidate):
+			return candidate
+	return start
 
 func recalculate(game, goal:Vector2i) -> void:
 	distances.clear()

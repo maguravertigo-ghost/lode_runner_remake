@@ -202,7 +202,7 @@ func move(delta: float) -> void:
 					# enter next cell~
 					yi += y_dir
 					y += G.Box_W * y_dir
-					y_offset = -6
+					y_offset -= G.Box_W * y_dir
 					update_cell_info()
 				else:
 					if y_offset == 0:
@@ -249,7 +249,7 @@ func move(delta: float) -> void:
 					# enter next cell~
 					yi += y_dir
 					y += G.Box_W * y_dir
-					y_offset = 8
+					y_offset -= G.Box_W * y_dir
 					update_cell_info()
 				else:
 					if y_offset == 0:
@@ -327,11 +327,11 @@ func move(delta: float) -> void:
 		var cross_cell_border:bool = false
 		if x_dir > 0:
 			if x_offset > 8:
-				x_offset = -6
+				x_offset -= G.Box_W
 				cross_cell_border = true
 		else:
 			if x_offset < -8:
-				x_offset = 6
+				x_offset += G.Box_W
 				cross_cell_border = true
 		
 		if cross_cell_border:
@@ -345,7 +345,7 @@ func move(delta: float) -> void:
 				can_fall = false
 			else:
 				var below_cell:int = G.GAME.GRID[yi + 1][xi]
-				if below_cell < G.Tile.LADDER or current_cell == G.Tile.TRAP:
+				if below_cell < G.Tile.LADDER:
 					can_fall = true
 			
 			if can_fall:
