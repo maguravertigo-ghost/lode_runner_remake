@@ -4,6 +4,9 @@ extends Character_class
 
 # params~
 var gold_pocket:int = 0
+@export var gold_blink_interval:float = 0.25
+var gold_blink_timer:float = 0.0
+var gold_blink_visible:bool = false
 
 var is_empty_cell:bool = false
 
@@ -160,6 +163,22 @@ func _ready() -> void:
 	ANIM.switch(_idle)
 
 func _process(delta: float) -> void:
+	process_bot(delta)
+	update_gold_blink(delta)
+
+func update_gold_blink(delta:float) -> void:
+	if gold_pocket == 0:
+		gold_blink_timer = 0.0
+		gold_blink_visible = false
+	else:
+		var interval:float = maxf(gold_blink_interval, 0.001)
+		gold_blink_timer += delta
+		while gold_blink_timer >= interval:
+			gold_blink_timer -= interval
+			gold_blink_visible = not gold_blink_visible
+	ANIM.set_visual_suffix("_gold" if gold_blink_visible else "")
+
+func process_bot(delta: float) -> void:
 	# Считываем направления из глобальных флагов (установленных Controls_HUD)
 	if state == STATE_DIE:
 		#prints("state == STATE_DIE ~ ", ANIM.anim_speed)

@@ -6,6 +6,9 @@ extends Object
 var Layers:Dictionary = {}
 
 var Body_link:AnimatedSprite2D
+# Keep the logical animation separate from its optional visual variant.
+var active_animation:StringName = &""
+var visual_suffix:String = ""
 
 var one_shot:bool = false
 
@@ -68,13 +71,14 @@ func switch(param_anim_name: StringName) -> void:
 		return
 	
 	# Если анимация та же, просто обновляем скорость, но не сбрасываем кадр
-	if param_anim_name == Body_link.animation:
+	if param_anim_name == active_animation:
 		var layer = Layers[param_anim_name]
 		anim_speed = layer.base_anim_speed
 		# Не меняем frame, start_frame, final_frame, one_shot, anim_playhead
 		return
 	
 	var layer = Layers[param_anim_name]
+	active_animation = param_anim_name
 	base_anim_speed = layer.base_anim_speed
 	anim_speed = base_anim_speed
 	temp_anim_speed = anim_speed # store at start
@@ -83,9 +87,28 @@ func switch(param_anim_name: StringName) -> void:
 	one_shot = layer.is_one_shot
 	anim_playhead = 0.0
 	frame = start_frame  # или 0? Вы используете 0 всегда. Лучше start_frame.
-	Body_link.play(param_anim_name)
+	Body_link.play(_visual_animation())
 	Body_link.stop()
 	Body_link.set_frame_and_progress(start_frame, 0.0)
+
+func _visual_animation() -> StringName:
+	var variant:StringName = StringName(str(active_animation) + visual_suffix)
+	if visual_suffix != "" and Body_link.sprite_frames.has_animation(variant):
+		return variant
+	return active_animation
+
+func set_visual_suffix(suffix:String) -> void:
+	if visual_suffix == suffix:
+		return
+	visual_suffix = suffix
+	if active_animation == &"" or Body_link == null:
+		return
+	var variant:StringName = _visual_animation()
+	if Body_link.animation != variant:
+		# AnimatedSprite2D resets its frame when changing animation. Restore the
+		# custom controller's frame without changing its timer or pause state.
+		Body_link.animation = variant
+		Body_link.set_frame_and_progress(frame, 0.0)
 
 func pause() -> void:
 	temp_anim_speed = anim_speed
