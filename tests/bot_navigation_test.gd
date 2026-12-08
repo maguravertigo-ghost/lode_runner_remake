@@ -58,6 +58,21 @@ func _initialize() -> void:
 	game.PATH_GRID[2][2] = G.Tile.LADDER
 	for row:PackedInt32Array in game.PATH_GRID:
 		game.GRID.append(row.duplicate())
+	# A falling body protects its free next cell, without stealing a cell
+	# already reserved by a walker or stopping an occupant from leaving.
+	first.position = Vector2(56, 24)
+	first.state = first.STATE_FALLING
+	second.position = Vector2(24, 40)
+	second.state = second.STATE_IDLE
+	game.GRID[2][3] = G.EMPTY_CELL
+	var fall_target:Vector2i = Vector2i(3, 2)
+	check(game.falling_priority_blocks_step(second, fall_target), "A faller should protect the free cell beneath it")
+	game.bot_step_claims[fall_target] = second
+	check(not game.falling_priority_blocks_step(second, fall_target), "An existing reservation must not be stolen")
+	game.bot_step_claims.erase(fall_target)
+	second.position = Vector2(56, 40)
+	check(not game.falling_priority_blocks_step(second, fall_target), "An existing occupant must be allowed to finish its step")
+	second.position = Vector2(40, 40)
 	first.position = Vector2(40, 24)
 	first.state = first.STATE_FALLING
 	second.position = Vector2(40, 40)

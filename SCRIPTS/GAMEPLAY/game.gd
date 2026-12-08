@@ -158,6 +158,36 @@ func clear_bot_step(bot:Bot_class) -> void:
 		if bot_step_claims[cell] == bot:
 			bot_step_claims.erase(cell)
 
+# A faller owns its current physical cell and may claim the next free cell
+# below before an unrelated walker enters it. Existing occupants/claims may
+# leave first; we never steal a reservation from a bot already on its way.
+func falling_priority_blocks_step(bot:Bot_class, target:Vector2i) -> bool:
+	if cell_from_position(bot.position) == target:
+		return false
+	for faller:Bot_class in BOTS_ARR:
+		if not is_instance_valid(faller) or faller == bot or faller.state != Character_class.STATE_FALLING:
+			continue
+		var current:Vector2i = cell_from_position(faller.position)
+		if target == current:
+			return true
+		if target != current + Vector2i.DOWN or target.y >= G.Rows:
+			continue
+		# A tube user already moving through has priority to clear the column.
+		if faller.approaching_tube_traffic():
+			continue
+		if GRID[target.y][target.x] == G.Tile.BRICKS or GRID[target.y][target.x] == G.Tile.SOLID or trapped_bot_at(target):
+			continue
+		if bot_step_claims.has(target) and bot_step_claims[target] != faller:
+			continue
+		var occupied:bool = false
+		for other:Bot_class in BOTS_ARR:
+			if is_instance_valid(other) and other != faller and other.state != Character_class.STATE_DIE and other.state != Character_class.STATE_RESPAWN and cell_from_position(other.position) == target:
+				occupied = true
+				break
+		if not occupied:
+			return true
+	return false
+
 func request_bot_step(bot:Bot_class, target:Vector2i) -> bool:
 	if bot_step_requests.get(bot, Vector2i(-1, -1)) != target:
 		clear_bot_step(bot)
@@ -169,6 +199,8 @@ func request_bot_step(bot:Bot_class, target:Vector2i) -> bool:
 	if queue.is_empty() or queue[0] != bot:
 		return false
 	if bot_step_claims.has(target) and bot_step_claims[target] != bot:
+		return false
+	if falling_priority_blocks_step(bot, target):
 		return false
 	var target_center:Vector2 = get_position_from_GRID_indexes(target)
 	for other:Bot_class in BOTS_ARR:

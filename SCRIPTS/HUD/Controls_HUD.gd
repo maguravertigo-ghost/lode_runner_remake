@@ -20,6 +20,7 @@ var MAX:float = 1.0
 
 @export var Debug_FLAGS:Label
 var Debug_draw_Holes:bool = true
+var pause_text:PixelFont
 
 
 func _ready() -> void:
@@ -38,14 +39,30 @@ func _ready() -> void:
 	Hide_ALL_Buttons()
 	var version_label:Label = Label.new()
 	version_label.name = "VersionLabel"
-	version_label.text = "v0.2.11-dev | G: pause | C: paths | H: gold"
+	version_label.text = "v0.2.12-dev | G: pause | C: paths | H: gold"
 	VBOX_Container.add_child(version_label)
 	
-	G.GAME.Debug_Window.visible = !false # start value- hide window~
+	G.GAME.Debug_Window.visible = false
+	# This is a sibling of the scrolling camera, so the message remains
+	# centered in the visible game window rather than in world coordinates.
+	pause_text = PixelFont.new()
+	pause_text.name = "PauseText"
+	pause_text.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	pause_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pause_text.z_as_relative = false
+	pause_text.z_index = 4090
+	pause_text.char_size = Vector2(10, 10)
+	pause_text.spacing = -1
+	pause_text.scale_factor = 1.0
+	G.GAME.Game_Window.add_child(pause_text)
+	pause_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pause_text.set_text("PAUSE", Color.WHITE)
+	pause_text.hide()
 
 func _process(_delta: float) -> void:
 	if Input.is_action_just_pressed("pause_game"):
 		get_tree().paused = not get_tree().paused
+		pause_text.visible = get_tree().paused
 	# Keep releases and presses in sync even while the game is paused.
 	G.FLAGS.LEFT = -1 if Input.is_action_pressed("left") else 0
 	G.FLAGS.RIGHT = 1 if Input.is_action_pressed("right") else 0
