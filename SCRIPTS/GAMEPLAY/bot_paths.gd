@@ -59,6 +59,11 @@ func project_goal(game, goal:Vector2i) -> Vector2i:
 			queue.append(candidate)
 	return Vector2i(-1, -1)
 
+func distance_at(cell:Vector2i) -> int:
+	if not in_bounds(cell) or distances.is_empty():
+		return -1
+	return distances[cell.y][cell.x]
+
 # One O(4) choice from the current field, independent of debug route updates.
 func next_step(game, start:Vector2i) -> Vector2i:
 	if not in_bounds(start) or distances.is_empty() or distances[start.y][start.x] <= 0:

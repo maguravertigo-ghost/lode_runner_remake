@@ -84,6 +84,40 @@ func _initialize() -> void:
 	second.position.x = 8
 	second.ai_direction = Vector2i.LEFT
 	check(not first.approaching_tube_traffic(), "Traffic travelling away must not stop the faller")
+
+	# Moving up between ladder centers, the bot must reverse smoothly if
+	# the new field points down; no teleport or forced completion upward.
+	for row_index in range(1, 5):
+		game.PATH_GRID[row_index][2] = G.Tile.LADDER
+		game.GRID[row_index][2] = G.Tile.LADDER
+	game.bot_path_goal = Vector2i(2, 4)
+	game.bot_pathfinder.recalculate(game, game.bot_path_goal)
+	second.clear_priority_step()
+	second.state = second.STATE_WALK_LADDER
+	second.xi = 2
+	second.yi = 2
+	second.x = 40
+	second.y = 40
+	second.x_offset = 0
+	second.y_offset = -3
+	second.position = Vector2(40, 37)
+	second.ai_direction = Vector2i.UP
+	second.ai_target_cell = Vector2i(2, 1)
+	second.ai_route_goal = Vector2i(2, 1)
+	second.update_ai_direction()
+	check(second.ai_direction == Vector2i.DOWN, "A changed goal should reverse a bot climbing upward")
+	check(second.ai_target_cell == Vector2i(2, 2), "Reversal must aim for the current anchor first")
+	check(second.position == Vector2(40, 37), "Route changes must not teleport the bot")
+
+	# At a center, discard the old reserved step and immediately select the
+	# new direction, even if that old step was blocked by another bot.
+	second.y_offset = 0
+	second.position = Vector2(40, 40)
+	second.ai_direction = Vector2i.UP
+	second.ai_target_cell = Vector2i(2, 1)
+	second.ai_route_goal = Vector2i(2, 1)
+	second.update_ai_direction()
+	check(second.ai_direction == Vector2i.DOWN and second.ai_target_cell == Vector2i(2, 3), "A waiting bot must discard its stale target")
 	second.Body.free()
 	G.GAME = null
 	first.ANIM.free()

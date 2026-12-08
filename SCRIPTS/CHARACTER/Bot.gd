@@ -13,6 +13,8 @@ var waiting_for_bot:bool = false
 # A selected grid step stays active until the bot reaches its cell center.
 var ai_target_cell:Vector2i = Vector2i(-1, -1)
 var ai_direction:Vector2i = Vector2i.ZERO
+# The shared field is rebuilt when the player's navigation cell changes.
+var ai_route_goal:Vector2i = Vector2i(-1, -1)
 @export var detour_wait_seconds:float = 0.6
 var queue_wait_time:float = 0.0
 var detour_cells:Array[Vector2i] = []
@@ -315,6 +317,55 @@ func update_gold_blink(delta:float) -> void:
 			gold_blink_visible = not gold_blink_visible
 	ANIM.set_visual_suffix("_gold" if gold_blink_visible else "")
 
+# When the goal changes between cell centers, compare the two reachable
+# centers on the current movement axis. This permits a smooth reversal
+# without snapping the sprite or changing the shared movement model.
+func refresh_route_for_new_goal() -> bool:
+	if ai_route_goal == G.GAME.bot_path_goal:
+		return false
+	ai_route_goal = G.GAME.bot_path_goal
+	G.GAME.clear_bot_step(self)
+	detour_cells.clear()
+	queue_wait_time = 0.0
+
+	var offset:int = 0
+	var axis:Vector2i = Vector2i.ZERO
+	if ai_direction.x != 0 and x_offset != 0:
+		axis = Vector2i.RIGHT
+		offset = x_offset
+	elif ai_direction.y != 0 and y_offset != 0:
+		axis = Vector2i.DOWN
+		offset = y_offset
+	elif x_offset != 0:
+		axis = Vector2i.RIGHT
+		offset = x_offset
+	elif y_offset != 0:
+		axis = Vector2i.DOWN
+		offset = y_offset
+	else:
+		ai_target_cell = Vector2i(-1, -1)
+		ai_direction = Vector2i.ZERO
+		return false
+
+	var current:Vector2i = Vector2i(xi, yi)
+	var neighbor:Vector2i = current + axis * signi(offset)
+	var finder = G.GAME.bot_pathfinder
+	var current_distance:int = finder.distance_at(current)
+	var neighbor_distance:int = finder.distance_at(neighbor)
+	var current_score:int = 2147483647
+	var neighbor_score:int = 2147483647
+	if current_distance >= 0:
+		current_score = current_distance * G.Box_W + absi(offset)
+	if neighbor_distance >= 0 and finder.can_step(G.GAME, current, neighbor):
+		neighbor_score = neighbor_distance * G.Box_W + G.Box_W - absi(offset)
+	if current_score <= neighbor_score:
+		ai_target_cell = current
+		ai_direction = -axis * signi(offset)
+	else:
+		ai_target_cell = neighbor
+		ai_direction = axis * signi(offset)
+	return true
+
 func update_ai_direction() -> void:
 	if state == STATE_FALLING:
 		clear_priority_step()
@@ -328,6 +379,8 @@ func update_ai_direction() -> void:
 		G.GAME.clear_bot_step(self)
 		ai_target_cell = Vector2i(-1, -1)
 		ai_direction = Vector2i.ZERO
+	if refresh_route_for_new_goal():
+		return
 	if x_offset != 0 or y_offset != 0:
 		return
 	var current:Vector2i = Vector2i(xi, yi)
