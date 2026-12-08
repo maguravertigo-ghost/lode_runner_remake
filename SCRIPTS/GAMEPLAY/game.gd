@@ -74,7 +74,7 @@ func _process(delta: float) -> void:
 	# A bot arriving while a brick is dissolving cancels the dig.
 	for cell:Vector2i in dissolving_holes.keys():
 		var hole:Object_class = dissolving_holes[cell]
-		if is_instance_valid(hole) and hole.Body.speed_scale > 0.0 and bot_stands_on_brick(cell):
+		if is_instance_valid(hole) and hole.Body.speed_scale > 0.0 and hole.Body.frame < hole.Body.sprite_frames.get_frame_count("bricks_dissolve") - 1 and bot_stands_on_brick(cell):
 			hole.Body.speed_scale = -1.0
 
 	# Iterate backwards: several holes can expire during the same frame.
@@ -119,10 +119,11 @@ func trapped_bot_at(cell:Vector2i) -> bool:
 	return false
 
 func bot_stands_on_brick(cell:Vector2i) -> bool:
-	var brick_center:Vector2 = get_position_from_GRID_indexes(cell)
+	# The bot's center must actually be in the cell above the brick.
+	var above:Vector2i = cell + Vector2i.UP
 	for bot:Bot_class in BOTS_ARR:
 		if is_instance_valid(bot) and bot.state != Character_class.STATE_DIE and bot.state != Character_class.STATE_RESPAWN:
-			if absf(bot.position.x - brick_center.x) < G.Box_W and absf(bot.position.y - (brick_center.y - G.Box_W)) < G.Box_hW:
+			if cell_from_position(bot.position) == above:
 				return true
 	return false
 
@@ -320,9 +321,9 @@ func GOLD_get(param_Character:Character_class, param_Index_vec:Vector2i) -> void
 	else:
 		(param_Character as Bot_class).gold_pocket = 1
 
-func Make_Hole_in_the_floor(param_Index_vec:Vector2i) -> void:
+func Make_Hole_in_the_floor(param_Index_vec:Vector2i) -> bool:
 	if dissolving_holes.has(param_Index_vec) or bot_stands_on_brick(param_Index_vec):
-		return
+		return false
 	var hole:Object_class = G.Object_SRC.instantiate()
 	hole._init(true)
 	hole.position = get_position_from_GRID_indexes(param_Index_vec)
@@ -337,15 +338,33 @@ func Make_Hole_in_the_floor(param_Index_vec:Vector2i) -> void:
 	effect.position = hole.position - Vector2(0, G.Box_W)
 	G.CAM.add_child(effect)
 	effect.Body.play(Effects_ARR[randi_range(0, 2)])
+	return true
 
 func finish_dissolving_hole(cell:Vector2i, hole:Object_class) -> void:
 	dissolving_holes.erase(cell)
-	if hole.Body.speed_scale < 0.0 or bot_stands_on_brick(cell):
+	if hole.Body.speed_scale < 0.0:
 		Stage_TILES.set_cell(cell, 0, Vector2i(G.Tile.BRICKS, 0))
 		return
 	GRID[cell.y][cell.x] = G.Tile.TRAP
 	Stage_TILES.set_cell(cell, 0, Vector2i(G.Tile.TRAP, 0))
 	Create_Hole_Regen_delay(cell)
+	# A bot arriving on the last dissolve frame cannot cancel the hole.
+	# It may be standing still, so do not rely on a cell-crossing event.
+	for bot:Bot_class in BOTS_ARR:
+		if is_instance_valid(bot) and (bot.state == Character_class.STATE_IDLE or bot.state == Character_class.STATE_WALK_FLOOR):
+			if cell_from_position(bot.position) == cell + Vector2i.UP:
+				# Rebase the grid anchor without moving the sprite. In particular,
+				# the center may be exactly on a boundary before xi is advanced.
+				var bot_cell:Vector2i = cell + Vector2i.UP
+				var center:Vector2i = get_position_from_GRID_indexes(bot_cell)
+				bot.xi = bot_cell.x
+				bot.yi = bot_cell.y
+				bot.x = center.x
+				bot.y = center.y
+				bot.x_offset = int(bot.position.x) - bot.x
+				bot.y_offset = int(bot.position.y) - bot.y
+				bot.update_cell_info()
+				bot.enter_state(bot.STATE_FALLING)
 
 
 func Create_Hole_Regen_delay(param_Index_vec:Vector2i) -> void:

@@ -6,6 +6,7 @@ var GOLD_collected:int = 0
 
 var shot_delay_MAX:int = 10
 var shot_delay:int = 0
+var shot_ready:bool = true
 
 var after_shot_delay_MAX:int = 14
 var after_shot_delay:int = 0
@@ -31,125 +32,74 @@ func _ready() -> void:
 	ANIM.switch(_idle)
 
 func _process(delta: float) -> void:
-	# we have to divide states on - that is not have to use the x/y-dir - auto and manual~
-	
+	# A successful shot owns movement until both the animation and alignment
+	# are finished. Held direction/action keys are ignored during this state.
+	if state == STATE_SHOOT:
+		process_shot(delta)
+		return
+
+	if not shot_ready:
+		shot_delay = maxi(shot_delay - 1, 0)
+		if shot_delay == 0:
+			shot_ready = true
+
+	if state != STATE_FALLING:
+		var shoot_dir:int = G.FLAGS.ACTION_LEFT + G.FLAGS.ACTION_RIGHT
+		if shot_ready and shoot_dir != 0 and try_start_shot(shoot_dir):
+			return
+
+		x_dir = G.FLAGS.RIGHT + G.FLAGS.LEFT
+		y_dir = G.FLAGS.DOWN + G.FLAGS.UP
+		if x_dir != 0:
+			face_dir = x_dir
+			Body.scale.x = -face_dir
+
+	move(delta)
+	G.CAM.update_position()
+
+func try_start_shot(shoot_dir:int) -> bool:
+	if state != STATE_IDLE and state != STATE_WALK_FLOOR:
+		return false
+	var next_xi:int = xi + shoot_dir
+	var low_yi:int = yi + 1
+	if next_xi < 0 or next_xi >= G.Columns or yi < 0 or low_yi >= G.Rows:
+		return false
+	if G.GAME.GRID[low_yi][next_xi] != G.Tile.BRICKS:
+		return false
+	if G.GAME.GRID[yi][next_xi] >= G.Tile.PIT or G.GAME.GOLD_GRID[yi][next_xi] != 0:
+		return false
+	if not G.GAME.Make_Hole_in_the_floor(Vector2i(next_xi, low_yi)):
+		return false
+
+	face_dir = shoot_dir
+	Body.scale.x = -face_dir
+	TEMP_STATE = state
+	x_dir = 0
+	y_dir = 0
+	shot_ready = false
+	after_shot_delay = after_shot_delay_MAX
+	enter_state(STATE_SHOOT)
+	return true
+
+func process_shot(delta:float) -> void:
+	ANIM.process(delta)
 	if after_shot_delay > 0:
 		after_shot_delay -= 1
-	
-	if state == STATE_FALLING:
-		pass
-	else:
-		# shoot event~
-		if state == STATE_SHOOT:
-			# operate in shoot state~
-			if x_offset == 0:
-				pass
-			else:
-				if x_offset > 0:
-					x_offset -= 1
-				else:
-					x_offset += 1
-			if y_offset == 0:
-				pass
-			else:
-				if y_offset > 0:
-					y_offset -= 1
-				else:
-					y_offset += 1
-			
-			# return to usual state~
-			if after_shot_delay == 0:
-				state = TEMP_STATE
-				if state == STATE_IDLE:
-					ANIM.pause()
-				else:
-					if state == STATE_WALK_FLOOR:
-						ANIM.pause()
-					else:
-						ANIM.pause()
-			
-			position.x = x + x_offset
-			position.y = y + y_offset
-			
-			G.CAM.update_position() # После движения обновляем камеру (если нужно)
-			return
-		else:
-			# check shoot conditions~
-			# start shooting~
-			
-			if shot_delay > 0: # can't shoot~
-				shot_delay -= 1
-				pass
-			else:
-				var shoot_dir:int = G.FLAGS.ACTION_LEFT + G.FLAGS.ACTION_RIGHT
-				if shoot_dir == 0: # wrong buttons press or nothing is pressed
-					pass
-				else:
-					# to shoot the brick(floor) - we must:
-					# stand on the ground~
-					# cell in shoot_target_cell must be a G.Tile.BRICKS (brick tile - visually)
-					# cell over (above: yi-1) shoot_target_cell: must be EMPTY_CELL
-					# cell over (above: yi-1) shoot_target_cell: can'tbe GOLD
-					# when Player shoots - he shifts - if dist between shoot_target_cell and player cell (xi, yi)
-					
-					var next_xi:int = xi + shoot_dir
-					var current_yi:int = yi
-					var low_yi:int = yi + 1
-					
-					var shoot_target_cell:int = G.GAME.GRID[ low_yi ][ next_xi ]
-					if shoot_target_cell == G.Tile.BRICKS:
-						# there is a brick tile~ check if it's available to be shot
-						#prints("BRICKS")
-						# check further - if there's some other stuff (Bricks/Gold)
-						var on_top_cell_val:int = G.GAME.GRID[ current_yi ][ next_xi ]
-						if on_top_cell_val < G.Tile.PIT:
-							# check for gold there~
-							#prints("EMPTY_CELL")
-							var gold_grid_cell_val:int = G.GAME.GOLD_GRID[ current_yi ][ next_xi ]
-							if gold_grid_cell_val == 0:
-								var sh_x_pos:int = next_xi * G.Box_W + G.Box_hW
-								var dist:int = abs(sh_x_pos - position.x)
-								
-								face_dir = shoot_dir
-								
-								prints("shoot : sh_x_pos : ", sh_x_pos, " / position.x : ", position.x ," / dist : ", dist)
-								#prints("shoot : shoot_dir : ", shoot_dir, " / dist : ", dist ," / face_dir : ", face_dir)
-								
-								Body.scale.x = -face_dir   # зеркалируем спрайтa 
-								
-								TEMP_STATE = state
-								state = STATE_SHOOT
-								if TEMP_STATE == STATE_IDLE:
-									ANIM.switch(_shoot)
-								else:
-									if TEMP_STATE == STATE_WALK_FLOOR:
-										ANIM.switch(_shoot)
-									else:
-										ANIM.pause()
-								
-								shot_delay = shot_delay_MAX
-								
-								G.GAME.Make_Hole_in_the_floor( Vector2i(next_xi, low_yi) )
-								
-								after_shot_delay = after_shot_delay_MAX
-								
-								return
-							
-							#if state == STATE_IDLE or state == STATE_IDLE
-			
-			# Считываем направления из глобальных флагов (установленных Controls_HUD)
-			x_dir = G.FLAGS.RIGHT + G.FLAGS.LEFT   # -1, 0, +1
-			y_dir = G.FLAGS.DOWN + G.FLAGS.UP       # -1, 0, +1
 
-			# Если мы нажали горизонтальную клавишу – обновляем face_dir (взгляд)
-			if x_dir != 0:
-				face_dir = x_dir
-				Body.scale.x = -face_dir   # зеркалируем спрайт
-			
-			if state != STATE_SHOOT:
-				if Body.animation == _shoot:
-					if state == STATE_WALK_FLOOR:
-						ANIM.switch(_walk_floor)
-	
-	move(delta) # Вызываем базовый метод движения
-	G.CAM.update_position() # После движения обновляем камеру (если нужно)
+	# Match the normal movement's step size and cadence, without overshooting.
+	if movement_delay > 0:
+		movement_delay -= 1
+	else:
+		movement_delay = 1
+		x_offset = int(move_toward(x_offset, 0, move_speed))
+		y_offset = int(move_toward(y_offset, 0, move_speed))
+	position.x = x + x_offset
+	position.y = y + y_offset
+	G.CAM.update_position()
+
+	if x_offset == 0 and y_offset == 0 and after_shot_delay == 0 and ANIM.anim_speed == 0:
+		enter_state(TEMP_STATE)
+		ANIM.pause()
+		shot_delay = shot_delay_MAX
+		if shot_delay == 0:
+			shot_ready = true

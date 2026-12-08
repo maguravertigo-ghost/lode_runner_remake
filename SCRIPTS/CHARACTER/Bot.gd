@@ -155,8 +155,9 @@ func blocked_by_other_bot(direction:Vector2) -> bool:
 			continue
 		# Trapped bots are handled as floor by process_falling, not as an
 		# airborne blocking character.
-		if state == STATE_FALLING and other.state == STATE_TRAPPED:
-			continue
+		if state == STATE_FALLING and other.state == STATE_TRAPPED and y_offset >= 0:
+			if G.GAME.cell_from_position(other.position) == Vector2i(xi, yi + 1):
+				continue
 		var now:Vector2 = position - other.position
 		var next:Vector2 = next_position - other.position
 		if absf(next.x) < G.Box_W and absf(next.y) < G.Box_W:
@@ -216,6 +217,15 @@ func update_gold_blink(delta:float) -> void:
 	ANIM.set_visual_suffix("_gold" if gold_blink_visible else "")
 
 func process_bot(delta: float) -> void:
+	# The center, not the stored escape-cell coordinates, determines whether
+	# the bot is inside a restored brick. Check throughout its entire cycle.
+	if state != STATE_DIE and state != STATE_RESPAWN:
+		var center_cell:Vector2i = G.GAME.cell_from_position(position)
+		if center_cell.x >= 0 and center_cell.x < G.Columns and center_cell.y >= 0 and center_cell.y < G.Rows:
+			if G.GAME.GRID[center_cell.y][center_cell.x] == G.Tile.BRICKS:
+				waiting_for_bot = false
+				is_empty_cell = false
+				enter_state(STATE_DIE)
 	# Считываем направления из глобальных флагов (установленных Controls_HUD)
 	if state == STATE_DIE:
 		#prints("state == STATE_DIE ~ ", ANIM.anim_speed)
@@ -227,7 +237,7 @@ func process_bot(delta: float) -> void:
 				var respawn_inex_vec:Vector2i
 				respawn_inex_vec = Vector2i(random_xi, 0)
 				var get_cell_val:int = G.GAME.GRID[0][random_xi]
-				if get_cell_val == G.EMPTY_CELL:
+				if get_cell_val == G.EMPTY_CELL and not bot_blocks_cell(respawn_inex_vec):
 					is_empty_cell = true
 					var new_position_vec:Vector2i = G.GAME.get_position_from_GRID_indexes(respawn_inex_vec)
 					setup(new_position_vec.x, new_position_vec.y, respawn_inex_vec.x, respawn_inex_vec.y)
