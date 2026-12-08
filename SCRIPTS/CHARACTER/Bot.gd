@@ -112,6 +112,7 @@ func process_trap_escape(delta:float) -> void:
 			# Stay in the original hole until the whole exit has completed, so
 			# regeneration can still kill a bot waiting beneath another bot.
 			if not escape_cell_open(Vector2i(xi, yi - 1)):
+				request_clear_trap_top()
 				ANIM.pause()
 				return
 			ANIM.resume()
@@ -160,6 +161,39 @@ func process_trap_escape(delta:float) -> void:
 				else:
 					enter_state(STATE_WALK_FLOOR)
 
+
+# A bot standing on a trapped bot is legitimate support, but must move off
+# that support before the trapped bot can climb. Reserve a real side cell;
+# never let the two bodies pass through one another.
+func request_clear_trap_top() -> void:
+	var top:Vector2i = Vector2i(xi, yi - 1)
+	for other:Bot_class in G.GAME.BOTS_ARR:
+		if not is_instance_valid(other) or other == self:
+			continue
+		if other.state != STATE_IDLE and other.state != STATE_WALK_FLOOR and other.state != STATE_FALLING:
+			continue
+		if other.xi != top.x or other.yi != top.y or other.x_offset != 0 or other.y_offset != 0:
+			continue
+		if other.priority_target != Vector2i(-1, -1):
+			continue
+		var preferred:int = -1 if is_instance_valid(G.Player) and G.Player.position.x < other.position.x else 1
+		for direction:int in [preferred, -preferred]:
+			var side:Vector2i = top + Vector2i(direction, 0)
+			if not G.GAME.bot_pathfinder.can_step(G.GAME, top, side) or other.bot_blocks_cell(side):
+				continue
+			var tile:int = G.GAME.GRID[side.y][side.x]
+			if tile == G.Tile.BRICKS or tile == G.Tile.SOLID or tile == G.Tile.PIT:
+				continue
+			if not G.GAME.request_bot_step(other, side):
+				continue
+			other.priority_target = side
+			other.priority_faller = null
+			other.ai_target_cell = side
+			other.ai_direction = Vector2i(direction, 0)
+			other.detour_cells.clear()
+			if other.state == STATE_FALLING:
+				other.enter_state(STATE_WALK_FLOOR)
+			return
 
 func blocking_bot(direction:Vector2) -> Bot_class:
 	if direction == Vector2.ZERO:
@@ -443,11 +477,11 @@ func process_bot(delta: float) -> void:
 			if is_empty_cell == false:
 				var free_columns:Array[int] = []
 				for column in range(1, G.Columns - 1):
-					if G.GAME.GRID[0][column] == G.EMPTY_CELL and not bot_blocks_cell(Vector2i(column, 0)):
+					if G.GAME.GRID[G.GAME.visible_top_row][column] == G.EMPTY_CELL and not bot_blocks_cell(Vector2i(column, G.GAME.visible_top_row)):
 						free_columns.append(column)
 				if not free_columns.is_empty():
 					var random_xi:int = free_columns[randi_range(0, free_columns.size() - 1)]
-					var respawn_index:Vector2i = Vector2i(random_xi, 0)
+					var respawn_index:Vector2i = Vector2i(random_xi, G.GAME.visible_top_row)
 					is_empty_cell = true
 					var new_position_vec:Vector2i = G.GAME.get_position_from_GRID_indexes(respawn_index)
 					setup(new_position_vec.x, new_position_vec.y, respawn_index.x, respawn_index.y)

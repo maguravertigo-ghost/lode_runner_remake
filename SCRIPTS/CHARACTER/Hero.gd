@@ -12,8 +12,7 @@ var after_shot_delay_MAX:int = 14
 var after_shot_delay:int = 0
 
 var TEMP_STATE:int
-var shot_direction:int = 0
-var blocked_held_direction:int = 0
+var shot_cell:Vector2i = Vector2i(-1, -1)
 
 # ------------------------------------------------
 # Ввод с клавиатуры или джойстика
@@ -50,7 +49,7 @@ func _process(delta: float) -> void:
 		if shot_ready and shoot_dir != 0 and try_start_shot(shoot_dir):
 			return
 
-		x_dir = filter_horizontal_input(G.FLAGS.LEFT, G.FLAGS.RIGHT)
+		x_dir = G.FLAGS.LEFT + G.FLAGS.RIGHT
 		y_dir = G.FLAGS.DOWN + G.FLAGS.UP
 		if x_dir != 0:
 			face_dir = x_dir
@@ -60,20 +59,6 @@ func _process(delta: float) -> void:
 	G.CAM.update_position()
 	if G.GAME.exit_ready and yi < G.GAME.visible_top_row and xi == G.GAME.Secret_Ladder_index_vec.x and x_offset == 0 and y_offset == 0:
 		G.GAME.finish_level_exit()
-
-# Require a fresh press only for the direction held towards the shot.
-func filter_horizontal_input(left:int, right:int) -> int:
-	if blocked_held_direction < 0:
-		if left == 0:
-			blocked_held_direction = 0
-		else:
-			left = 0
-	elif blocked_held_direction > 0:
-		if right == 0:
-			blocked_held_direction = 0
-		else:
-			right = 0
-	return right + left
 
 func try_start_shot(shoot_dir:int) -> bool:
 	if state != STATE_IDLE and state != STATE_WALK_FLOOR:
@@ -89,7 +74,7 @@ func try_start_shot(shoot_dir:int) -> bool:
 	if not G.GAME.Make_Hole_in_the_floor(Vector2i(next_xi, low_yi)):
 		return false
 
-	shot_direction = shoot_dir
+	shot_cell = Vector2i(next_xi, low_yi)
 	face_dir = shoot_dir
 	Body.scale.x = -face_dir
 	TEMP_STATE = state
@@ -116,13 +101,9 @@ func process_shot(delta:float) -> void:
 	position.y = y + y_offset
 	G.CAM.update_position()
 
-	if x_offset == 0 and y_offset == 0 and after_shot_delay == 0 and ANIM.anim_speed == 0:
+	if x_offset == 0 and y_offset == 0 and after_shot_delay == 0 and ANIM.anim_speed == 0 and not G.GAME.dissolving_holes.has(shot_cell):
 		enter_state(TEMP_STATE)
 		ANIM.pause()
 		shot_delay = shot_delay_MAX
-		if (shot_direction < 0 and G.FLAGS.LEFT < 0) or (shot_direction > 0 and G.FLAGS.RIGHT > 0):
-			blocked_held_direction = shot_direction
-		else:
-			blocked_held_direction = 0
 		if shot_delay == 0:
 			shot_ready = true

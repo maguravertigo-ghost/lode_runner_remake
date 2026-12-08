@@ -23,6 +23,7 @@ var Debug_draw_Holes:bool = true
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	
 	All_Buttons_ARR.push_back(Left_PAD)
 	All_Buttons_ARR.push_back(Right_PAD)
@@ -37,12 +38,23 @@ func _ready() -> void:
 	Hide_ALL_Buttons()
 	var version_label:Label = Label.new()
 	version_label.name = "VersionLabel"
-	version_label.text = "v0.2.10-dev | C: paths | bot AI"
+	version_label.text = "v0.2.11-dev | G: pause | C: paths | H: gold"
 	VBOX_Container.add_child(version_label)
 	
 	G.GAME.Debug_Window.visible = !false # start value- hide window~
 
 func _process(_delta: float) -> void:
+	if Input.is_action_just_pressed("pause_game"):
+		get_tree().paused = not get_tree().paused
+	# Keep releases and presses in sync even while the game is paused.
+	G.FLAGS.LEFT = -1 if Input.is_action_pressed("left") else 0
+	G.FLAGS.RIGHT = 1 if Input.is_action_pressed("right") else 0
+	G.FLAGS.UP = -1 if Input.is_action_pressed("up") else 0
+	G.FLAGS.DOWN = 1 if Input.is_action_pressed("down") else 0
+	G.FLAGS.ACTION_LEFT = -1 if Input.is_action_pressed("shoot_left") else 0
+	G.FLAGS.ACTION_RIGHT = 1 if Input.is_action_pressed("shoot_right") else 0
+	if get_tree().paused:
+		return
 	# debug CAM~
 	if Input.is_action_just_released("debug_CAM"):
 		G.CAM.Debug_draw_grid = !G.CAM.Debug_draw_grid

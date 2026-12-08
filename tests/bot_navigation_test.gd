@@ -126,6 +126,24 @@ func _initialize() -> void:
 	second.ai_route_goal = Vector2i(2, 1)
 	second.update_ai_direction()
 	check(second.ai_direction == Vector2i.DOWN and second.ai_target_cell == Vector2i(2, 3), "A waiting bot must discard its stale target")
+	# The bot above a trapped bot must reserve a side step rather than
+	# remaining on its head forever and preventing the climb.
+	game.clear_bot_step(second)
+	first.state = first.STATE_TRAPPED
+	first.xi = 2
+	first.yi = 3
+	first.position = Vector2(40, 56)
+	second.clear_priority_step()
+	second.state = second.STATE_IDLE
+	second.xi = 2
+	second.yi = 2
+	second.x_offset = 0
+	second.y_offset = 0
+	second.position = Vector2(40, 40)
+	first.request_clear_trap_top()
+	check(second.priority_target == Vector2i(3, 2), "A bot on a trapped bot must reserve an available side cell")
+	game.clear_bot_step(second)
+	second.clear_priority_step()
 	second.Body.free()
 	# Exit is assembled one row at a time, including one visual rung above
 	# the room; its logical cells are immediately available for navigation.
@@ -157,10 +175,6 @@ func _initialize() -> void:
 	check(first.is_solid_cell(5, 0), "Bots must remain inside the visible room")
 	hero.yi = 0
 	check(not hero.is_solid_cell(4, 0), "The hero must be able to step sideways in the hidden row")
-	hero.blocked_held_direction = 1
-	check(hero.filter_horizontal_input(0, 1) == 0, "A held direction must not carry the hero into a freshly dug hole")
-	check(hero.filter_horizontal_input(0, 0) == 0, "Releasing the direction should clear the lock")
-	check(hero.filter_horizontal_input(0, 1) == 1, "A fresh direction press must work after release")
 	hero.ANIM.free()
 	hero.free()
 	game.finish_level_exit()
