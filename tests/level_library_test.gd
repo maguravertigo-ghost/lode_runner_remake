@@ -27,8 +27,24 @@ func _initialize() -> void:
 	var blank:Image = Image.create(16, 16, false, Image.FORMAT_RGBA8)
 	blank.fill(Color.BLACK)
 	check(library.scan_image(blank).is_empty(), "A screenshot with no hero or exit must be rejected")
-	var invalid:Dictionary = {"version": 1, "width": 1, "height": 1, "tiles": [[999]]}
+	var invalid:Dictionary = {"version": 2, "width": 1, "height": 1, "tiles": [[999]]}
 	check(not library.valid_level(invalid), "An invalid tile must be rejected")
+	# An image can have hidden pieces in different columns. The scanner must
+	# retain all of them, not collapse them to one vertical marker.
+	var reference:Image = Image.new()
+	if reference.load("res://ASSETS/STAGE_ORIGINS/lvl_1.png") == OK:
+		var multi:Image = Image.create(48, 32, false, Image.FORMAT_RGBA8)
+		multi.fill(Color.BLACK)
+		multi.blit_rect(reference, Rect2i(10 * 16, 12 * 16, 16, 16), Vector2i(0, 16))
+		multi.blit_rect(reference, Rect2i(18 * 16, 0, 16, 16), Vector2i(0, 0))
+		multi.blit_rect(reference, Rect2i(18 * 16, 0, 16, 16), Vector2i(32, 0))
+		var multiple:Dictionary = library.scan_image(multi)
+		check(not multiple.is_empty(), "Multiple hidden columns must be accepted")
+		if not multiple.is_empty():
+			check(multiple.tiles[0][0] == G.Tile.WIN_LADDER and multiple.tiles[0][2] == G.Tile.WIN_LADDER, "Every hidden rung must be preserved")
+	var legacy:Dictionary = {"version": 1, "width": 2, "height": 3, "tiles": [[-1, -1], [-1, -1], [6, 9]]}
+	var upgraded:Dictionary = library.upgrade_legacy(legacy)
+	check(upgraded.tiles[0][1] == 9 and upgraded.tiles[1][1] == 9 and legacy.tiles[0][1] == -1, "Legacy single-marker levels should retain their old vertical behavior")
 	check(library.level_numbers.has(1) and library.level_numbers.has(2) and library.level_numbers.has(3), "Three levels must be discoverable")
 	if library.level_numbers == [1, 2, 3]:
 		check(library.next_level(1) == 2 and library.next_level(2) == 3 and library.next_level(3) == 1, "Levels must wrap around")

@@ -66,7 +66,7 @@ func _process(delta: float) -> void:
 	if G.GAME.check_hero_bot_collision():
 		return
 	G.CAM.update_position()
-	if G.GAME.exit_ready and yi < G.GAME.visible_top_row and xi == G.GAME.Secret_Ladder_index_vec.x and x_offset == 0 and y_offset == 0:
+	if G.GAME.exit_ready and yi < G.GAME.visible_top_row and G.GAME.exit_columns.has(xi) and x_offset == 0 and y_offset == 0:
 		G.GAME.finish_level_exit()
 
 func begin_death() -> void:

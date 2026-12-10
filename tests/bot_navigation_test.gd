@@ -223,18 +223,24 @@ func _initialize() -> void:
 	game.BOTS_ARR.clear()
 	var camera:CAMERA_class = CAMERA_class.new()
 	G.CAM = camera
-	game.Secret_Ladder_index_vec = Vector2i(5, 3)
+	# Two columns with a deliberate gap in the second hidden ladder.
+	for column:int in G.Columns:
+		game.GRID[1][column] = G.EMPTY_CELL
+	game.exit_hidden_cells.assign([Vector2i(5, 3), Vector2i(5, 2), Vector2i(5, 1), Vector2i(8, 3), Vector2i(8, 1)])
+	game.GRID[2][8] = G.EMPTY_CELL
 	game.PATH_GRID[0][5] = G.Tile.SOLID
+	game.PATH_GRID[0][8] = G.Tile.SOLID
 	game.exit_ladder_step_seconds = 0.1
 	game.Operate_with_WIN_LADDER()
 	check(game.exit_revealing and not game.exit_ready, "Exit must start as a reveal, not appear instantly")
 	game.update_exit_ladder(0.1)
 	check(game.GRID[3][5] == G.Tile.LADDER and game.GRID[2][5] == G.EMPTY_CELL, "The bottom rung must appear first")
-	game.update_exit_ladder(0.4)
-	check(game.exit_ready and game.GRID[0][5] == G.Tile.LADDER, "Exit should include the room's top row")
-	check(game.PATH_GRID[1][5] == G.Tile.LADDER, "Bots must be able to use the visible exit ladder")
-	check(game.PATH_GRID[0][5] == G.Tile.SOLID, "Bots must not path into the hidden top row")
-	check(camera.get_child_count() == 4 and camera.get_child(3).position.y == G.Box_hW, "The final rung must be in the hidden top row")
+	game.update_exit_ladder(1.0)
+	check(game.exit_ready and game.GRID[0][5] == G.Tile.LADDER and game.GRID[0][8] == G.Tile.LADDER, "Each top exit gets a headroom rung")
+	check(game.GRID[3][8] == G.Tile.LADDER and game.GRID[1][8] == G.Tile.LADDER and game.GRID[2][8] == G.EMPTY_CELL, "Reveal must not fill gaps between hidden ladders")
+	check(game.PATH_GRID[1][5] == G.Tile.LADDER and game.PATH_GRID[1][8] == G.Tile.LADDER, "Bots must see each revealed visible ladder")
+	check(game.PATH_GRID[0][5] == G.Tile.SOLID and game.PATH_GRID[0][8] == G.Tile.SOLID, "Bots must not path into the hidden top row")
+	check(camera.get_child_count() == 7, "Each marker and headroom rung should get an object")
 	camera.W = 320
 	camera.H = 176
 	camera.configure_room_bounds()
@@ -245,6 +251,8 @@ func _initialize() -> void:
 	hero.yi = 1
 	check(not hero.is_solid_cell(5, 0), "The hero must be able to climb into the hidden exit row")
 	check(first.is_solid_cell(5, 0), "Bots must remain inside the visible room")
+	hero.xi = 8
+	check(not hero.is_solid_cell(8, 0), "The hero must be able to use another exit column")
 	hero.yi = 0
 	check(not hero.is_solid_cell(4, 0), "The hero must be able to step sideways in the hidden row")
 	hero.ANIM.free()

@@ -6,7 +6,7 @@ extends RefCounted
 const LEVEL_DIR:String = "res://LEVELS"
 const SOURCE_DIR:String = "res://ASSETS/STAGE_ORIGINS"
 const CACHE_DIR:String = "user://levels"
-const VERSION:int = 1
+const VERSION:int = 2
 const CELL_SIZE:int = 16
 const PALETTE:Dictionary = {
 	0x000000: "black", 0xe46018: "orange", 0x8c1800: "dark",
@@ -53,6 +53,10 @@ func load_level(number:int) -> Dictionary:
 		if not valid_level(data):
 			push_warning("Invalid level file: " + path)
 			return {}
+		if int(data.get("version", 0)) == 1:
+			# v1 stored only the bottom marker; its old renderer filled the
+			# clear column upwards. Preserve that behavior without the image.
+			data = upgrade_legacy(data)
 		cache[number] = data
 		return data
 	var source:String = SOURCE_DIR + "/lvl_%d.png" % number
@@ -81,7 +85,7 @@ func load_level(number:int) -> Dictionary:
 	return data
 
 func valid_level(data:Variant) -> bool:
-	if not data is Dictionary or data.get("version", 0) != VERSION:
+	if not data is Dictionary or int(data.get("version", 0)) not in [1, VERSION]:
 		return false
 	var width:int = int(data.get("width", 0))
 	var height:int = int(data.get("height", 0))
@@ -103,7 +107,25 @@ func valid_level(data:Variant) -> bool:
 				heroes += 1
 			elif tile == G.Tile.WIN_LADDER:
 				exits += 1
-	return heroes == 1 and exits == 1
+	return heroes == 1 and exits >= 1
+
+func upgrade_legacy(old:Dictionary) -> Dictionary:
+	var data:Dictionary = old.duplicate(true)
+	var rows:Array = data.tiles
+	for y:int in int(data.height):
+		for x:int in int(data.width):
+			if int(rows[y][x]) != G.Tile.WIN_LADDER:
+				continue
+			for row:int in range(y - 1, -1, -1):
+				var tile:int = int(rows[row][x])
+				if tile == G.EMPTY_CELL:
+					rows[row][x] = G.Tile.WIN_LADDER
+				elif tile != G.Tile.LADDER and tile != G.Tile.WIN_LADDER and tile != G.Tile.TUBE:
+					break
+				elif tile == G.Tile.TUBE:
+					rows[row][x] = G.Tile.WIN_LADDER
+	data.version = VERSION
+	return data
 
 func scan_image(image:Image) -> Dictionary:
 	if image == null or image.is_empty() or image.get_width() % CELL_SIZE != 0 or image.get_height() % CELL_SIZE != 0:
@@ -113,7 +135,6 @@ func scan_image(image:Image) -> Dictionary:
 	if width < 1 or height < 1 or width > 200 or height > 200:
 		return {}
 	var rows:Array = []
-	var exit_cells:Array[Vector2i] = []
 	for y:int in height:
 		var row:Array[int] = []
 		for x:int in width:
@@ -130,21 +151,8 @@ func scan_image(image:Image) -> Dictionary:
 			if tile == -2:
 				push_warning("Unknown screenshot tile at " + str(Vector2i(x, y)))
 				return {}
-			if tile == G.Tile.WIN_LADDER:
-				exit_cells.append(Vector2i(x, y))
-				row.append(G.EMPTY_CELL)
-			else:
-				row.append(tile)
+			row.append(tile)
 		rows.append(row)
-	if exit_cells.is_empty():
-		return {}
-	var exit:Vector2i = exit_cells[0]
-	for cell:Vector2i in exit_cells:
-		if cell.x != exit.x:
-			return {}
-		if cell.y > exit.y:
-			exit = cell
-	rows[exit.y][exit.x] = G.Tile.WIN_LADDER
 	var data:Dictionary = {"version": VERSION, "width": width, "height": height, "tiles": rows}
 	return data if valid_level(data) else {}
 
