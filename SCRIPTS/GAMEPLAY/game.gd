@@ -33,7 +33,7 @@ var room_size:Vector2i = Vector2i.ZERO
 # Row 0 is the hidden headroom above the visible room (TileMap y = -1).
 var visible_top_row:int = 1
 
-const START_LIVES:int = 99
+const START_LIVES:int = 1
 const HISCORE_PATH:String = "user://hiscore.cfg"
 var LIVES:int = START_LIVES
 var GOLD_TOTAL:int = 0
