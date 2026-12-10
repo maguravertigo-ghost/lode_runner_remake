@@ -7,3 +7,4 @@ res://SCENES/bot.tscn
 res://SCRIPTS/CHARACTER/Hero.gd
 res://SCRIPTS/GAMEPLAY/game.gd
 res://SCRIPTS/HUD/Controls_HUD.gd
+res://SCRIPTS/CHARACTER/Bot.gd
