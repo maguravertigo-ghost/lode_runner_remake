@@ -49,11 +49,17 @@ func begin(layer:TileMapLayer, gold_count:int, bot_count:int) -> void:
 	layer.show()
 	hero_sprite = sprite_from_scene(G.Player_SRC, "walk_ladder")
 	hero_sprite.position = cell_center(hero_cell + Vector2i.LEFT)
-	top_y = cell_center(Vector2i(hero_cell.x - 1, 7)).y
+	var ladder_top:int = hero_cell.y
+	for cell:Vector2i in layer.get_used_cells():
+		if cell.x == hero_cell.x - 1 and layer.get_cell_atlas_coords(cell).x == G.Tile.LADDER:
+			ladder_top = mini(ladder_top, cell.y)
+	top_y = cell_center(Vector2i(hero_cell.x - 1, ladder_top - 1)).y
 	hero_sprite.play("walk_ladder", 0.55)
 	gold_sprite = sprite_from_scene(G.Object_SRC, "gold")
 	gold_sprite.position = cell_center(gold_cell)
 	gold_sprite.hide()
+	if is_instance_valid(G.GAME.sparkles):
+		G.GAME.sparkles.register_source(gold_sprite)
 	bot_sprite = sprite_from_scene(G.BOT_SRC, "idle")
 	bot_sprite.position = cell_center(bot_cell)
 	bot_sprite.scale.x = 1 # face left

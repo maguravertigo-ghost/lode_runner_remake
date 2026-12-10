@@ -219,6 +219,22 @@ func blocking_bot(direction:Vector2) -> Bot_class:
 			return other
 	return null
 
+func try_slide_fall_corner(delta:float) -> bool:
+	if state != STATE_FALLING or x_offset == 0:
+		return false
+	var step:int = -signi(x_offset) * mini(absi(x_offset), move_speed)
+	if blocking_bot(Vector2(step, 0)) != null:
+		return false
+	ANIM.process(delta)
+	if movement_delay > 0:
+		movement_delay -= 1
+	else:
+		movement_delay = 1
+		x_offset += step
+		position.x = x + x_offset
+	waiting_for_bot = false
+	return true
+
 func clear_priority_step() -> void:
 	priority_target = Vector2i(-1, -1)
 	priority_faller = null
@@ -381,6 +397,27 @@ func refresh_route_for_new_goal() -> bool:
 		ai_direction = axis * signi(offset)
 	return true
 
+# Begin a vertical ladder step shortly before the horizontal step reaches
+# its center. Base movement already aligns x while climbing; reserve the
+# vertical destination first so other bots still respect the queue.
+func try_round_ladder_corner() -> bool:
+	if priority_target != Vector2i(-1, -1) or ai_direction.x == 0 or y_offset != 0:
+		return false
+	if x_offset == 0 or absi(x_offset) > 4 or current_cell != G.Tile.LADDER:
+		return false
+	var current:Vector2i = Vector2i(xi, yi)
+	if ai_target_cell != current:
+		return false
+	var next:Vector2i = G.GAME.bot_pathfinder.next_step(G.GAME, current)
+	if next.x != current.x or absi(next.y - current.y) != 1:
+		return false
+	if not G.GAME.request_bot_step(self, next):
+		G.GAME.request_bot_step(self, current)
+		return false
+	ai_target_cell = next
+	ai_direction = next - current
+	return true
+
 func update_ai_direction() -> void:
 	if state == STATE_FALLING:
 		clear_priority_step()
@@ -397,6 +434,7 @@ func update_ai_direction() -> void:
 	if refresh_route_for_new_goal():
 		return
 	if x_offset != 0 or y_offset != 0:
+		try_round_ladder_corner()
 		return
 	var current:Vector2i = Vector2i(xi, yi)
 	if ai_target_cell != Vector2i(-1, -1) and ai_target_cell != current:
@@ -538,6 +576,11 @@ func process_bot(delta: float) -> void:
 			preserve_horizontal_offset = true
 	var blocker:Bot_class = blocking_bot(intended_motion())
 	if blocker != null:
+		# A diagonal fall can touch a bot's corner even though the centering
+		# part alone moves away from it. Slide horizontally first rather than
+		# freezing both components; never move into an occupied body.
+		if state == STATE_FALLING and try_slide_fall_corner(delta):
+			return
 		if state == STATE_FALLING:
 			blocker.try_clear_falling_column(self)
 		elif blocker.state == STATE_FALLING:

@@ -129,6 +129,25 @@ func _initialize() -> void:
 	second.position = Vector2(40, 38)
 	check(first.blocking_bot(Vector2(0, 1)) == second, "A faller must stop at actual body contact")
 
+	# When a diagonal descent catches a trapped bot's corner, the free
+	# horizontal centering component can proceed without body overlap.
+	first.state = first.STATE_TRAPPED
+	first.position = Vector2(40, 56)
+	second.state = second.STATE_FALLING
+	second.xi = 3
+	second.yi = 2
+	second.x = 56
+	second.y = 40
+	second.x_offset = -4
+	second.y_offset = 2
+	second.position = Vector2(52, 42)
+	second.movement_delay = 0
+	second.move_speed = 1
+	second.fall_speed = 1
+	check(second.blocking_bot(Vector2(1, 1)) == first, "Diagonal corner contact should be detected")
+	check(second.try_slide_fall_corner(0.016), "A faller should slide away from a trapped bot's corner")
+	check(second.position == Vector2(53, 42) and second.state == second.STATE_FALLING, "Corner slide must preserve height and falling state")
+
 	# Moving up between ladder centers, the bot must reverse smoothly if
 	# the new field points down; no teleport or forced completion upward.
 	for row_index in range(1, 5):
@@ -136,6 +155,23 @@ func _initialize() -> void:
 		game.GRID[row_index][2] = G.Tile.LADDER
 	game.bot_path_goal = Vector2i(2, 4)
 	game.bot_pathfinder.recalculate(game, game.bot_path_goal)
+	first.state = first.STATE_IDLE
+	first.position = Vector2(160, 160)
+	game.clear_bot_step(second)
+	second.clear_priority_step()
+	second.xi = 2
+	second.yi = 2
+	second.x = 40
+	second.y = 40
+	second.x_offset = -3
+	second.y_offset = 0
+	second.position = Vector2(37, 40)
+	second.current_cell = G.Tile.LADDER
+	second.ai_direction = Vector2i.RIGHT
+	second.ai_target_cell = Vector2i(2, 2)
+	check(second.try_round_ladder_corner(), "A bot may start a reserved ladder step near the center")
+	check(second.ai_direction == Vector2i.DOWN and second.x_offset == -3, "The turn must preserve its horizontal offset")
+	game.clear_bot_step(second)
 	second.clear_priority_step()
 	second.state = second.STATE_WALK_LADDER
 	second.xi = 2

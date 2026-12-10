@@ -19,6 +19,7 @@ signal level_exit_reached(level:int)
 # Level and intermission share the same scene; no scene-tree reload.
 var gameplay_active:bool = true
 var level_objects:Node2D
+var sparkles:GoldSparkles
 var intermission:Intermission_class
 var original_level_cells:Dictionary = {}
 var transition_rect:ColorRect
@@ -83,6 +84,12 @@ func _ready() -> void:
 	G.GAME = self
 	G.CAM = CAM_link
 	gameplay_active = false
+	Stage_TILES.show()
+	var intermission_layer:TileMapLayer = CAM_link.get_node("intermission_stage")
+	intermission_layer.hide()
+	sparkles = GoldSparkles.new()
+	sparkles.name = "GoldSparkles"
+	CAM_link.add_child(sparkles)
 	for cell:Vector2i in Stage_TILES.get_used_cells():
 		original_level_cells[cell] = [Stage_TILES.get_cell_source_id(cell), Stage_TILES.get_cell_atlas_coords(cell), Stage_TILES.get_cell_alternative_tile(cell)]
 	level_objects = Node2D.new()
@@ -464,6 +471,8 @@ func GOLD_create(param_Index_vec:Vector2i) -> void:
 	gameplay_container().add_child(gold_object)
 	gold_object.Body.play("gold")
 	GOLD_ARR.push_back(gold_object)
+	if is_instance_valid(sparkles):
+		sparkles.register_source(gold_object)
 	GOLD_GRID[param_Index_vec.y][param_Index_vec.x] = G.Tile.GOLD
 
 func GOLD_get(param_Character:Character_class, param_Index_vec:Vector2i) -> void:
@@ -658,16 +667,24 @@ func start_camera_intro() -> void:
 	if not is_instance_valid(Player_link):
 		return
 	gameplay_active = false
+	Player_link.face_dir = 1
+	Player_link.Body.scale.x = -1
 	CAM_link.start_position()
-	var target_x:float = CAM_link.position.x
+	var target:Vector2 = CAM_link.position
 	var speed:float = maxf(camera_sweep_speed, 1.0)
 	var sweep:Tween = create_tween()
-	var left_time:float = maxf(absf(CAM_link.L_bound - target_x) / speed, 0.001)
-	var across_time:float = maxf(absf(CAM_link.R_bound - CAM_link.L_bound) / speed, 0.001)
-	var return_time:float = maxf(absf(target_x - CAM_link.R_bound) / speed, 0.001)
-	sweep.tween_property(CAM_link, "position:x", float(CAM_link.L_bound), left_time)
-	sweep.tween_property(CAM_link, "position:x", float(CAM_link.R_bound), across_time)
-	sweep.tween_property(CAM_link, "position:x", target_x, return_time)
+	var points:Array[Vector2] = [
+		Vector2(CAM_link.R_bound, target.y),
+		Vector2(CAM_link.R_bound, CAM_link.T_bound),
+		Vector2(CAM_link.L_bound, CAM_link.T_bound),
+		Vector2(CAM_link.L_bound, CAM_link.B_bound),
+		target,
+	]
+	var previous:Vector2 = target
+	for point:Vector2 in points:
+		var duration:float = maxf(previous.distance_to(point) / speed, 0.001)
+		sweep.tween_property(CAM_link, "position", point, duration)
+		previous = point
 	await sweep.finished
 	CAM_link.update_Dead_Zone()
 	gameplay_active = true
@@ -680,6 +697,7 @@ func start_intermission() -> void:
 	var gold_count:int = Player_link.GOLD_collected
 	var bot_count:int = BOT_TOTAL
 	await fade_to(1.0)
+	pixel_font.hide()
 	Stage_TILES.hide()
 	level_objects.hide()
 	level_objects.process_mode = Node.PROCESS_MODE_DISABLED
@@ -702,6 +720,7 @@ func finish_intermission() -> void:
 	intermission = null
 	SCORE += (Player_link.GOLD_collected + BOT_TOTAL) * 100
 	rebuild_level()
+	pixel_font.show()
 	await fade_to(0.0)
 	flow_busy = false
 	start_camera_intro()
