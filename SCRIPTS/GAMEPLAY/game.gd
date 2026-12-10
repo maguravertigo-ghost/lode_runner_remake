@@ -55,6 +55,8 @@ var menu:MainMenu_class = null
 var menu_active:bool = false
 var game_over_screen:GameOverScreen_class = null
 var game_over_leaving:bool = false
+var select_screen:StageSelectScreen_class = null
+var select_leaving:bool = false
 
 var GRID:Array[PackedInt32Array] = []
 # Immutable navigation terrain: dug holes and trapped bots must not change it.
@@ -125,7 +127,8 @@ func _ready() -> void:
 	CAM_link.add_child(level_objects)
 	transition_rect = ColorRect.new()
 	transition_rect.name = "TransitionFade"
-	transition_rect.color = Color(0, 0, 0, 1)
+	# Start transparent: the black fade must not cover the main menu.
+	transition_rect.color = Color(0, 0, 0, 0)
 	transition_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	transition_rect.z_as_relative = false
 	transition_rect.z_index = 4096
@@ -161,6 +164,7 @@ func _ready() -> void:
 	G.GAME.update_hud(LIVES, 0, GOLD_TOTAL, BOT_TOTAL)
 	if CAM_link.is_node_ready():
 		CAM_link.configure_room_bounds()
+		CAM_link.start_position()
 	if GOLD_TOTAL == 0 and not exit_hidden_cells.is_empty():
 		Operate_with_WIN_LADDER()
 	menu = MainMenu_class.new()
@@ -853,8 +857,8 @@ func fade_to(alpha:float) -> void:
 	tween.tween_property(transition_rect, "color:a", alpha, 0.45)
 	await tween.finished
 
-# START GAME on the menu: begin the regular flow (stage start + camera
-# tour). The overlay itself never reloads the scene.
+# START GAME on the menu: open the interactive stage select. The menu
+# itself is only a visibility-toggled layer of the same scene.
 func start_game_from_menu() -> void:
 	if not menu_active:
 		return
@@ -865,12 +869,54 @@ func start_game_from_menu() -> void:
 	hiscore_beaten = false
 	LIVES = START_LIVES
 	update_hud(LIVES, 0, GOLD_TOTAL, BOT_TOTAL)
-	call_deferred("start_new_level_intro")
+	await fade_to(1.0)
+	start_level_select()
 
-# This overlay is also used on the very first level, before the camera tour.
-func start_new_level_intro() -> void:
+# NES Tanks style: the stage intro stays up; up/down change the level,
+# START begins the game. Nothing launches automatically from here.
+func start_level_select() -> void:
 	flow_busy = true
-	await show_stage_start()
+	gameplay_active = false
+	Stage_TILES.hide()
+	level_objects.hide()
+	pixel_font.hide()
+	select_screen = StageSelectScreen_class.new()
+	select_screen.name = "StageSelect"
+	Game_Window.add_child(select_screen)
+	select_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	select_screen.setup(LEVEL, score_footer_text())
+	select_screen.change_requested.connect(on_select_level_change)
+	select_screen.start_requested.connect(on_select_level_start)
+	await fade_to(0.0)
+
+func on_select_level_change(step:int) -> void:
+	if not is_instance_valid(select_screen) or level_library.level_numbers.is_empty():
+		return
+	var numbers:Array = level_library.level_numbers
+	var index:int = numbers.find(LEVEL)
+	if index < 0:
+		index = 0
+	index = (index + step) % numbers.size()
+	if index < 0:
+		index += numbers.size()
+	LEVEL = numbers[index]
+	select_screen.set_stage(LEVEL)
+
+func on_select_level_start() -> void:
+	if select_leaving:
+		return
+	select_leaving = true
+	await fade_to(1.0)
+	if is_instance_valid(select_screen):
+		select_screen.queue_free()
+		select_screen = null
+	install_level(LEVEL)
+	rebuild_level()
+	pixel_font.show()
+	if is_instance_valid(Player_link):
+		CAM_link.start_position()
+	await fade_to(0.0)
+	select_leaving = false
 	flow_busy = false
 	start_camera_intro()
 

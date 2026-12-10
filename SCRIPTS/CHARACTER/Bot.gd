@@ -640,19 +640,22 @@ func process_bot(delta: float) -> void:
 			preserve_horizontal_offset = true
 	var blocker:Bot_class = blocking_bot(intended_motion())
 	if blocker != null:
-		# A diagonal fall can touch a bot's corner even though the centering
-		# part alone moves away from it. Slide horizontally first rather than
-		# freezing both components; never move into an occupied body.
-		if state == STATE_FALLING and try_slide_fall_corner(delta):
-			return
 		if state == STATE_FALLING:
+			# A diagonal fall can touch a bot's corner even though the
+			# centering part alone moves away from it: slide first.
+			if try_slide_fall_corner(delta):
+				return
+			# A falling body never hard-stops on another bot: either one
+			# may be moving and neither can yield. Nudge the other aside,
+			# then fall through; terrain still catches the landing.
 			blocker.try_clear_falling_column(self)
-		elif blocker.state == STATE_FALLING:
-			try_clear_falling_column(blocker)
-		if not waiting_for_bot:
-			ANIM.pause()
-		waiting_for_bot = true
-		return
+		else:
+			if blocker.state == STATE_FALLING:
+				try_clear_falling_column(blocker)
+			if not waiting_for_bot:
+				ANIM.pause()
+			waiting_for_bot = true
+			return
 	if waiting_for_bot:
 		waiting_for_bot = false
 		ANIM.resume()
