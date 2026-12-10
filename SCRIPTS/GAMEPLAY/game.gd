@@ -20,6 +20,7 @@ signal level_exit_reached(level:int)
 var gameplay_active:bool = true
 var level_objects:Node2D
 var sparkles:GoldSparkles
+var level_library:LevelLibrary = LevelLibrary.new()
 var intermission:Intermission_class
 var original_level_cells:Dictionary = {}
 var transition_rect:ColorRect
@@ -90,6 +91,12 @@ func _ready() -> void:
 	sparkles = GoldSparkles.new()
 	sparkles.name = "GoldSparkles"
 	CAM_link.add_child(sparkles)
+	level_library.refresh()
+	if not level_library.level_numbers.is_empty():
+		LEVEL = level_library.level_numbers[0]
+		install_level(LEVEL)
+	else:
+		push_warning("No valid imported levels; using the editor room")
 	for cell:Vector2i in Stage_TILES.get_used_cells():
 		original_level_cells[cell] = [Stage_TILES.get_cell_source_id(cell), Stage_TILES.get_cell_atlas_coords(cell), Stage_TILES.get_cell_alternative_tile(cell)]
 	level_objects = Node2D.new()
@@ -97,7 +104,7 @@ func _ready() -> void:
 	CAM_link.add_child(level_objects)
 	transition_rect = ColorRect.new()
 	transition_rect.name = "TransitionFade"
-	transition_rect.color = Color(0, 0, 0, 0)
+	transition_rect.color = Color(0, 0, 0, 1)
 	transition_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	transition_rect.z_as_relative = false
 	transition_rect.z_index = 4096
@@ -135,7 +142,7 @@ func _ready() -> void:
 		CAM_link.configure_room_bounds()
 	if GOLD_TOTAL == 0 and Secret_Ladder_index_vec.x >= 0:
 		Operate_with_WIN_LADDER()
-	call_deferred("start_camera_intro")
+	call_deferred("start_new_level_intro")
 
 func _process(delta: float) -> void:
 	if not gameplay_active:
@@ -304,8 +311,31 @@ func bot_stands_on_brick(cell:Vector2i) -> bool:
 	return false
 
 
-# Find the largest concrete U: a solid horizontal floor joined to two
-# continuous solid side walls. This operates on original TileMap coordinates.
+# Screenshots contain only the 28x14 playfield. Add the concrete U and one
+# hidden headroom row without modifying the saved level data.
+func install_level(number:int) -> bool:
+	var data:Dictionary = level_library.load_level(number)
+	if data.is_empty():
+		return false
+	var width:int = int(data.width)
+	var height:int = int(data.height)
+	Stage_TILES.clear()
+	for row:int in range(-1, height + 1):
+		Stage_TILES.set_cell(Vector2i(0, row), 0, Vector2i(G.Tile.SOLID, 0))
+		Stage_TILES.set_cell(Vector2i(width + 1, row), 0, Vector2i(G.Tile.SOLID, 0))
+	for column:int in range(1, width + 1):
+		Stage_TILES.set_cell(Vector2i(column, height), 0, Vector2i(G.Tile.SOLID, 0))
+	for row:int in height:
+		for column:int in width:
+			var tile:int = int(data.tiles[row][column])
+			if tile != G.EMPTY_CELL:
+				Stage_TILES.set_cell(Vector2i(column + 1, row), 0, Vector2i(tile, 0))
+	original_level_cells.clear()
+	for cell:Vector2i in Stage_TILES.get_used_cells():
+		original_level_cells[cell] = [Stage_TILES.get_cell_source_id(cell), Stage_TILES.get_cell_atlas_coords(cell), Stage_TILES.get_cell_alternative_tile(cell)]
+	return true
+
+# Find the largest concrete U in the original TileMap coordinates.
 func find_room_bounds(solids:Dictionary) -> Rect2i:
 	var best:Rect2i = Rect2i()
 	var best_area:int = 0
@@ -697,6 +727,38 @@ func fade_to(alpha:float) -> void:
 	tween.tween_property(transition_rect, "color:a", alpha, 0.45)
 	await tween.finished
 
+# This overlay is also used on the very first level, before the camera tour.
+func start_new_level_intro() -> void:
+	flow_busy = true
+	await show_stage_start()
+	flow_busy = false
+	start_camera_intro()
+
+func show_stage_start() -> void:
+	gameplay_active = false
+	Stage_TILES.hide()
+	level_objects.hide()
+	pixel_font.hide()
+	var stage_text:PixelFont = PixelFont.new()
+	stage_text.name = "StageStart"
+	stage_text.char_size = Vector2(10, 10)
+	stage_text.spacing = -1
+	stage_text.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	stage_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage_text.z_as_relative = false
+	stage_text.z_index = 4080
+	Game_Window.add_child(stage_text)
+	stage_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stage_text.set_text("STAGE %d START" % LEVEL, Color.WHITE)
+	await fade_to(0.0)
+	await get_tree().create_timer(1.8, false).timeout
+	await fade_to(1.0)
+	stage_text.queue_free()
+	Stage_TILES.show()
+	level_objects.show()
+	pixel_font.show()
+	await fade_to(0.0)
+
 func start_camera_intro() -> void:
 	if not is_instance_valid(Player_link):
 		return
@@ -753,9 +815,11 @@ func finish_intermission() -> void:
 	intermission.queue_free()
 	intermission = null
 	SCORE += (Player_link.GOLD_collected + BOT_TOTAL) * 100
+	var next:int = level_library.next_level(LEVEL)
+	if install_level(next):
+		LEVEL = next
 	rebuild_level()
-	pixel_font.show()
-	await fade_to(0.0)
+	await show_stage_start()
 	flow_busy = false
 	start_camera_intro()
 
@@ -785,6 +849,9 @@ func rebuild_level() -> void:
 		var data:Array = original_level_cells[cell]
 		Stage_TILES.set_cell(cell, data[0], data[1], data[2])
 	Stage_TILES.show()
+	if not configure_room():
+		push_error("The rebuilt level has no valid concrete boundary")
+		return
 	GOLD_TOTAL = 0
 	BOT_TOTAL = 0
 	Secret_Ladder_index_vec = Vector2i(-1, -1)
