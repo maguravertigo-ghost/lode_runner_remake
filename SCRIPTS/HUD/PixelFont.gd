@@ -96,7 +96,14 @@ func _draw() -> void:
 	
 	var current_y = start_y
 	for line in lines:
-		var current_x = start_x
+		# Center/right-align each line independently, not against the widest
+		# line; the lives intermission contains two different line lengths.
+		var current_x:float = start_x
+		var line_width:float = line.length() * (scaled_char_size.x + scaled_spacing) - scaled_spacing
+		if horizontal_alignment == 0:
+			current_x = (control_size.x - line_width) / 2.0
+		elif horizontal_alignment == 1:
+			current_x = control_size.x - line_width
 		for ch in line:
 			var idx = _char_map.get(ch, -1)
 			if idx != -1:
