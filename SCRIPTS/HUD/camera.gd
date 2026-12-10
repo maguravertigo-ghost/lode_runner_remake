@@ -163,17 +163,6 @@ func _draw() -> void:
 	if not G.GAME.gameplay_active:
 		return
 	
-	if CONTROLS.Debug_draw_Holes:
-		if G.GAME.HOLES_ARR.size() > 0:
-			for Hole_delay_obj:Hole_delay_counter_class in G.GAME.HOLES_ARR:
-				if Hole_delay_obj == null:
-					pass
-				else:
-					var index_pos:Vector2i = Hole_delay_obj.index_pos
-					pt_0 = Vector2(index_pos.x * G.Box_W, index_pos.y * G.Box_W)
-					pt_1 = Vector2(G.Box_W, G.Box_W)
-					draw_rect(Rect2(pt_0, pt_1), Color.RED, false, 0.5)
-	
 	if !Debug_draw_grid:
 		return
 	

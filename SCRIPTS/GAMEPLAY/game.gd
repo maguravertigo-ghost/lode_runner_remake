@@ -49,11 +49,14 @@ var HOLES_ARR:Array[Hole_delay_counter_class] = []
 # Bricks remain solid until the dissolve animation has finished.
 var dissolving_holes:Dictionary = {}
 
-var Secret_Ladder_index_vec:Vector2i = Vector2i(-1, -1)
+# Every hidden ladder marker stays neutral until the last gold is collected.
+var exit_hidden_cells:Array[Vector2i] = []
+var exit_columns:Array[int] = []
+var exit_reveal_cells:Array[Vector2i] = []
 var exit_revealing:bool = false
 var exit_ready:bool = false
 var level_completed:bool = false
-var exit_next_row:int = -1
+var exit_reveal_index:int = 0
 var exit_reveal_timer:float = 0.0
 @export var exit_ladder_step_seconds:float = 0.08
 
@@ -140,7 +143,7 @@ func _ready() -> void:
 	G.GAME.update_hud(LIVES, 0, GOLD_TOTAL, BOT_TOTAL)
 	if CAM_link.is_node_ready():
 		CAM_link.configure_room_bounds()
-	if GOLD_TOTAL == 0 and Secret_Ladder_index_vec.x >= 0:
+	if GOLD_TOTAL == 0 and not exit_hidden_cells.is_empty():
 		Operate_with_WIN_LADDER()
 	call_deferred("start_new_level_intro")
 
@@ -166,18 +169,23 @@ func _process(delta: float) -> void:
 			HOLES_ARR.remove_at(index)
 			counter.free()
 
-# First reject non-neighbouring cells, then compare circle centers. A 15px
-# distance gives at least one pixel of overlap for 16px sprites.
+# First reject non-neighbouring cells, then compare circle centers. Use a
+# 13px contact distance, leaving a little visual overlap before a hit.
 func hero_hits_bot(hero:Hero_class, bot:Bot_class) -> bool:
 	if not is_instance_valid(hero) or not is_instance_valid(bot):
 		return false
 	if bot.state == Character_class.STATE_DIE or bot.state == Character_class.STATE_RESPAWN:
 		return false
+	# A bot still shaking inside its hole cannot capture the hero; only the
+	# actual climb/step-out is dangerous.
+	if bot.state == Character_class.STATE_TRAPPED:
+		if bot.escape_phase == Bot_class.EscapePhase.WAIT or bot.escape_phase == Bot_class.EscapePhase.SHAKE:
+			return false
 	var hero_cell:Vector2i = cell_from_position(hero.position)
 	var bot_cell:Vector2i = cell_from_position(bot.position)
 	if absi(hero_cell.x - bot_cell.x) > 1 or absi(hero_cell.y - bot_cell.y) > 1:
 		return false
-	var contact_distance:float = float(G.Box_W - 1)
+	var contact_distance:float = float(G.Box_W - 3)
 	return hero.position.distance_squared_to(bot.position) <= contact_distance * contact_distance
 
 func check_hero_bot_collision() -> bool:
@@ -435,14 +443,22 @@ func Init_Stage() -> void:
 				erase_room_cell(CELL_Index_vec)
 				
 			G.Tile.WIN_LADDER:
-				if Secret_Ladder_index_vec.x >= 0:
-					push_warning("Multiple exit markers: only the first will be used")
-				else:
-					Secret_Ladder_index_vec = CELL_Index_vec
-				# The editor marker is an empty cell until the exit is revealed.
+				exit_hidden_cells.append(CELL_Index_vec)
+				# Each editor marker is empty until the exit is revealed.
 				GRID[CELL_Index_vec.y][CELL_Index_vec.x] = G.EMPTY_CELL
 				erase_room_cell(CELL_Index_vec)
 		
+	# The old editor-only room used one bottom marker as shorthand for a
+	# vertical exit. Screenshot/imported levels store every rung explicitly.
+	if level_library.level_numbers.is_empty() and exit_hidden_cells.size() == 1:
+		var legacy:Vector2i = exit_hidden_cells[0]
+		for row:int in range(legacy.y - 1, visible_top_row - 1, -1):
+			var tile:int = GRID[row][legacy.x]
+			if tile == G.Tile.BRICKS or tile == G.Tile.SOLID:
+				break
+			if tile != G.Tile.LADDER:
+				exit_hidden_cells.append(Vector2i(legacy.x, row))
+
 	#prints("GRID : ", GRID)
 	#prints("clear_GRID( GOLD_GRID ) : ", GOLD_GRID)
 
@@ -608,7 +624,8 @@ func finish_dissolving_hole(cell:Vector2i, hole:Object_class) -> void:
 		set_room_cell(cell, Vector2i(G.Tile.BRICKS, 0))
 		return
 	GRID[cell.y][cell.x] = G.Tile.TRAP
-	set_room_cell(cell, Vector2i(G.Tile.TRAP, 0))
+	# TRAP is logical terrain only: the open hole must show the black room.
+	erase_room_cell(cell)
 	Create_Hole_Regen_delay(cell)
 	# A bot arriving on the last dissolve frame cannot cancel the hole.
 	# It may be standing still, so do not rely on a cell-crossing event.
@@ -665,16 +682,29 @@ func build_Bricks_in_the_floor(param_Index_vec:Vector2i) -> void:
 
 
 func Operate_with_WIN_LADDER() -> void:
-	if exit_revealing or exit_ready or Secret_Ladder_index_vec.x < 0:
+	if exit_revealing or exit_ready or exit_hidden_cells.is_empty():
 		return
-	var column:int = Secret_Ladder_index_vec.x
-	# Never destroy concrete or bricks if the marker was placed incorrectly.
-	for row in range(Secret_Ladder_index_vec.y, -1, -1):
-		if GRID[row][column] == G.Tile.BRICKS or GRID[row][column] == G.Tile.SOLID:
-			push_warning("Exit column is blocked at " + str(Vector2i(column, row)))
-			return
-	victory_music_requested.emit() # Placeholder: the future sound system connects here.
-	exit_next_row = Secret_Ladder_index_vec.y
+	exit_reveal_cells.clear()
+	exit_columns.clear()
+	# Reveal precisely the hidden tiles in the level, without filling gaps or
+	# tunnelling through terrain in a multi-column / zigzag exit.
+	for cell:Vector2i in exit_hidden_cells:
+		if cell.x >= 0 and cell.x < G.Columns and cell.y >= visible_top_row and cell.y < G.Rows:
+			exit_reveal_cells.append(cell)
+	# Any ladder that reaches the visible ceiling gains exactly one hidden
+	# headroom rung. This includes regular ladders connected to hidden ones.
+	for column:int in range(1, G.Columns - 1):
+		if GRID[visible_top_row][column] == G.Tile.LADDER or exit_hidden_cells.has(Vector2i(column, visible_top_row)):
+			if GRID[0][column] == G.EMPTY_CELL:
+				exit_columns.append(column)
+				exit_reveal_cells.append(Vector2i(column, 0))
+	if exit_columns.is_empty():
+		push_warning("No revealed or regular ladder reaches the top of the room")
+	exit_reveal_cells.sort_custom(func(a:Vector2i, b:Vector2i) -> bool:
+		return a.y > b.y if a.y != b.y else a.x < b.x
+	)
+	victory_music_requested.emit()
+	exit_reveal_index = 0
 	exit_reveal_timer = 0.0
 	exit_revealing = true
 
@@ -685,30 +715,27 @@ func update_exit_ladder(delta:float) -> void:
 	var interval:float = maxf(exit_ladder_step_seconds, 0.001)
 	while exit_revealing and exit_reveal_timer >= interval:
 		exit_reveal_timer -= interval
-		var cell:Vector2i = Vector2i(Secret_Ladder_index_vec.x, exit_next_row)
-		# Do not erase any existing terrain when placing the exit overlay.
+		var cell:Vector2i = exit_reveal_cells[exit_reveal_index]
 		var ladder:Object_class = G.Object_SRC.instantiate()
 		ladder.position = get_position_from_GRID_indexes(cell)
 		gameplay_container().add_child(ladder)
 		ladder.Body.play("win_ladder")
-		if exit_next_row >= 0:
-			GRID[cell.y][cell.x] = G.Tile.LADDER
-			# The off-screen headroom remains outside bot route planning.
-			if cell.y >= visible_top_row:
-				PATH_GRID[cell.y][cell.x] = G.Tile.LADDER
-			bot_pathfinder.distances.clear()
-			# Characters already standing on the revealed tile must see it too.
-			if is_instance_valid(Player_link) and Player_link.xi == cell.x and Player_link.yi == cell.y:
-				Player_link.current_cell = G.Tile.LADDER
-				Player_link.current_cell_value = G.cell_value_to_String(G.Tile.LADDER)
-			for bot:Bot_class in BOTS_ARR:
-				if is_instance_valid(bot) and bot.xi == cell.x and bot.yi == cell.y:
-					bot.current_cell = G.Tile.LADDER
-					bot.current_cell_value = G.cell_value_to_String(G.Tile.LADDER)
-		if exit_next_row == 0:
+		GRID[cell.y][cell.x] = G.Tile.LADDER
+		# The off-screen headroom remains outside bot route planning.
+		if cell.y >= visible_top_row:
+			PATH_GRID[cell.y][cell.x] = G.Tile.LADDER
+		bot_pathfinder.distances.clear()
+		if is_instance_valid(Player_link) and Player_link.xi == cell.x and Player_link.yi == cell.y:
+			Player_link.current_cell = G.Tile.LADDER
+			Player_link.current_cell_value = G.cell_value_to_String(G.Tile.LADDER)
+		for bot:Bot_class in BOTS_ARR:
+			if is_instance_valid(bot) and bot.xi == cell.x and bot.yi == cell.y:
+				bot.current_cell = G.Tile.LADDER
+				bot.current_cell_value = G.cell_value_to_String(G.Tile.LADDER)
+		exit_reveal_index += 1
+		if exit_reveal_index >= exit_reveal_cells.size():
 			exit_revealing = false
 			exit_ready = true
-		exit_next_row -= 1
 
 func finish_level_exit() -> void:
 	if level_completed:
@@ -854,11 +881,13 @@ func rebuild_level() -> void:
 		return
 	GOLD_TOTAL = 0
 	BOT_TOTAL = 0
-	Secret_Ladder_index_vec = Vector2i(-1, -1)
+	exit_hidden_cells.clear()
+	exit_columns.clear()
+	exit_reveal_cells.clear()
 	exit_revealing = false
 	exit_ready = false
 	level_completed = false
-	exit_next_row = -1
+	exit_reveal_index = 0
 	exit_reveal_timer = 0.0
 	Init_Stage()
 	PATH_GRID.clear()
@@ -874,7 +903,7 @@ func rebuild_level() -> void:
 	CAM_link.configure_room_bounds()
 	CAM_link.start_position()
 	CAM_link.queue_redraw()
-	if GOLD_TOTAL == 0 and Secret_Ladder_index_vec.x >= 0:
+	if GOLD_TOTAL == 0 and not exit_hidden_cells.is_empty():
 		Operate_with_WIN_LADDER()
 
 

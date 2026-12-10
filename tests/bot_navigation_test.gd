@@ -216,6 +216,40 @@ func _initialize() -> void:
 	check(second.priority_target == Vector2i(3, 2), "A bot on a trapped bot must reserve an available side cell")
 	game.clear_bot_step(second)
 	second.clear_priority_step()
+	# A bot whose support vanished (the trapped bot below climbed away)
+	# must fall at once instead of hovering above the hole.
+	first.state = first.STATE_IDLE
+	first.xi = 3
+	first.yi = 2
+	first.x = 56
+	first.y = 40
+	first.x_offset = 0
+	first.y_offset = 0
+	first.position = Vector2(56, 40)
+	first.current_cell = G.EMPTY_CELL
+	game.GRID[3][3] = G.Tile.TRAP
+	game.clear_bot_step(first)
+	first.ensure_supported(0.02)
+	check(first.state == first.STATE_FALLING, "An aligned bot above open air must fall at once")
+	first.state = first.STATE_WALK_FLOOR
+	first.x_offset = 4
+	first.position = Vector2(60, 40)
+	first.ensure_supported(0.02)
+	check(first.state == first.STATE_WALK_FLOOR, "A mid-step walker may finish its step briefly")
+	first.ensure_supported(0.4)
+	check(first.state == first.STATE_FALLING, "A walker stuck between cells must eventually fall")
+	game.GRID[3][3] = G.Tile.SOLID
+	first.state = first.STATE_IDLE
+	first.x_offset = 0
+	first.position = Vector2(56, 40)
+	first.ensure_supported(0.4)
+	check(first.state == first.STATE_IDLE, "Real floor must keep the bot standing")
+	game.GRID[3][3] = G.Tile.TRAP
+	first.current_cell = G.Tile.TRAP
+	first.ensure_supported(0.5)
+	check(first.state == first.STATE_IDLE, "Standing inside a dug row is supported")
+	first.current_cell = G.EMPTY_CELL
+
 	second.Body.free()
 	# Exit is assembled one row at a time, including one visual rung above
 	# the room; its logical cells are immediately available for navigation.
@@ -223,18 +257,24 @@ func _initialize() -> void:
 	game.BOTS_ARR.clear()
 	var camera:CAMERA_class = CAMERA_class.new()
 	G.CAM = camera
-	game.Secret_Ladder_index_vec = Vector2i(5, 3)
+	# Two columns with a deliberate gap in the second hidden ladder.
+	for column:int in G.Columns:
+		game.GRID[1][column] = G.EMPTY_CELL
+	game.exit_hidden_cells.assign([Vector2i(5, 3), Vector2i(5, 2), Vector2i(5, 1), Vector2i(8, 3), Vector2i(8, 1)])
+	game.GRID[2][8] = G.EMPTY_CELL
 	game.PATH_GRID[0][5] = G.Tile.SOLID
+	game.PATH_GRID[0][8] = G.Tile.SOLID
 	game.exit_ladder_step_seconds = 0.1
 	game.Operate_with_WIN_LADDER()
 	check(game.exit_revealing and not game.exit_ready, "Exit must start as a reveal, not appear instantly")
 	game.update_exit_ladder(0.1)
 	check(game.GRID[3][5] == G.Tile.LADDER and game.GRID[2][5] == G.EMPTY_CELL, "The bottom rung must appear first")
-	game.update_exit_ladder(0.4)
-	check(game.exit_ready and game.GRID[0][5] == G.Tile.LADDER, "Exit should include the room's top row")
-	check(game.PATH_GRID[1][5] == G.Tile.LADDER, "Bots must be able to use the visible exit ladder")
-	check(game.PATH_GRID[0][5] == G.Tile.SOLID, "Bots must not path into the hidden top row")
-	check(camera.get_child_count() == 4 and camera.get_child(3).position.y == G.Box_hW, "The final rung must be in the hidden top row")
+	game.update_exit_ladder(1.0)
+	check(game.exit_ready and game.GRID[0][5] == G.Tile.LADDER and game.GRID[0][8] == G.Tile.LADDER, "Each top exit gets a headroom rung")
+	check(game.GRID[3][8] == G.Tile.LADDER and game.GRID[1][8] == G.Tile.LADDER and game.GRID[2][8] == G.EMPTY_CELL, "Reveal must not fill gaps between hidden ladders")
+	check(game.PATH_GRID[1][5] == G.Tile.LADDER and game.PATH_GRID[1][8] == G.Tile.LADDER, "Bots must see each revealed visible ladder")
+	check(game.PATH_GRID[0][5] == G.Tile.SOLID and game.PATH_GRID[0][8] == G.Tile.SOLID, "Bots must not path into the hidden top row")
+	check(camera.get_child_count() == 7, "Each marker and headroom rung should get an object")
 	camera.W = 320
 	camera.H = 176
 	camera.configure_room_bounds()
@@ -245,8 +285,27 @@ func _initialize() -> void:
 	hero.yi = 1
 	check(not hero.is_solid_cell(5, 0), "The hero must be able to climb into the hidden exit row")
 	check(first.is_solid_cell(5, 0), "Bots must remain inside the visible room")
+	hero.xi = 8
+	check(not hero.is_solid_cell(8, 0), "The hero must be able to use another exit column")
 	hero.yi = 0
 	check(not hero.is_solid_cell(4, 0), "The hero must be able to step sideways in the hidden row")
+	# Digging from a ladder is allowed only at floor level with real
+	# ground underneath; otherwise the standing shot rules apply.
+	hero.xi = 6
+	hero.yi = 3
+	hero.y_offset = 0
+	game.GRID[4][6] = G.Tile.BRICKS
+	check(hero.ladder_shot_supported(), "A ladder user at floor level should dig")
+	hero.y_offset = -4
+	check(hero.ladder_shot_supported(), "Four pixels above floor level should still dig")
+	hero.y_offset = -6
+	check(not hero.ladder_shot_supported(), "Higher on the ladder must not dig")
+	hero.y_offset = 3
+	check(not hero.ladder_shot_supported(), "Below floor level must not dig")
+	hero.y_offset = 0
+	game.GRID[4][6] = G.Tile.LADDER
+	check(not hero.ladder_shot_supported(), "Hanging above a ladder is not standing on the ground")
+	game.GRID[4][6] = G.Tile.BRICKS
 	hero.ANIM.free()
 	hero.free()
 	game.finish_level_exit()
