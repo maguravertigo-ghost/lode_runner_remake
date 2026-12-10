@@ -15,13 +15,17 @@ var ai_target_cell:Vector2i = Vector2i(-1, -1)
 var ai_direction:Vector2i = Vector2i.ZERO
 # The shared field is rebuilt when the player's navigation cell changes.
 var ai_route_goal:Vector2i = Vector2i(-1, -1)
-@export var detour_wait_seconds:float = 0.6
+@export var detour_wait_seconds:float = 0.45
 var queue_wait_time:float = 0.0
 var detour_cells:Array[Vector2i] = []
 var detour_goal:Vector2i = Vector2i(-1, -1)
 # Temporary side step when a falling bot has priority over a ladder user.
 var priority_target:Vector2i = Vector2i(-1, -1)
 var priority_faller:Bot_class = null
+
+# Bots must never hover: if support disappears (a trapped bot below climbed
+# away, a brick phase ended), the walker starts falling instead of freezing.
+var unsupported_time:float = 0.0
 
 # Escape timings can be tuned in the inspector without changing normal movement.
 @export var trapped_wait_seconds:float = 0.7
@@ -334,6 +338,9 @@ func _process(delta: float) -> void:
 	if not G.GAME.gameplay_active:
 		return
 	process_bot(delta)
+	# Must run even when process_bot waits/returns early: that is exactly
+	# how a bot could hover on another bot's head forever.
+	ensure_supported(delta)
 	update_gold_blink(delta)
 
 func update_gold_blink(delta:float) -> void:
@@ -472,6 +479,28 @@ func try_detour() -> void:
 	ai_direction = ai_target_cell - start
 	queue_wait_time = 0.0
 
+func ensure_supported(delta:float) -> void:
+	if state != STATE_IDLE and state != STATE_WALK_FLOOR and state != STATE_WALK_LADDER and state != STATE_WALK_TUBE:
+		unsupported_time = 0.0
+		return
+	# Inside a dug row, on a ladder or tube, the tile itself is the support.
+	if current_cell != G.EMPTY_CELL:
+		unsupported_time = 0.0
+		return
+	if is_solid_cell(xi, yi + 1) or G.GAME.trapped_bot_at(Vector2i(xi, yi + 1)):
+		unsupported_time = 0.0
+		return
+	unsupported_time += delta
+	# Aligned bots fall at once; a bot mid-transition may finish its step first.
+	if (x_offset == 0 and y_offset == 0) or unsupported_time >= 0.35:
+		unsupported_time = 0.0
+		waiting_for_bot = false
+		G.GAME.clear_bot_step(self)
+		detour_cells.clear()
+		ai_target_cell = Vector2i(-1, -1)
+		ai_direction = Vector2i.ZERO
+		enter_state(STATE_FALLING)
+
 func process_bot(delta: float) -> void:
 	# The center, not the stored escape-cell coordinates, determines whether
 	# the bot is inside a restored brick. Check throughout its entire cycle.
@@ -566,7 +595,6 @@ func process_bot(delta: float) -> void:
 				ANIM.pause()
 			waiting_for_bot = true
 			return
-		queue_wait_time = 0.0
 
 	# If diagonal centering is the only blocked component, descend vertically
 	# first, then resume centering once there is room. No overlap is permitted.
@@ -585,6 +613,11 @@ func process_bot(delta: float) -> void:
 			blocker.try_clear_falling_column(self)
 		elif blocker.state == STATE_FALLING:
 			try_clear_falling_column(blocker)
+		if state != STATE_FALLING and x_offset == 0 and y_offset == 0:
+			queue_wait_time += delta
+			if queue_wait_time >= detour_wait_seconds:
+				try_detour()
+				queue_wait_time = 0.0
 		if not waiting_for_bot:
 			ANIM.pause()
 		waiting_for_bot = true
@@ -592,4 +625,5 @@ func process_bot(delta: float) -> void:
 	if waiting_for_bot:
 		waiting_for_bot = false
 		ANIM.resume()
+	queue_wait_time = 0.0
 	move(delta)

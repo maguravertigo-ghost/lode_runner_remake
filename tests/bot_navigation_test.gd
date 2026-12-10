@@ -216,6 +216,40 @@ func _initialize() -> void:
 	check(second.priority_target == Vector2i(3, 2), "A bot on a trapped bot must reserve an available side cell")
 	game.clear_bot_step(second)
 	second.clear_priority_step()
+	# A bot whose support vanished (the trapped bot below climbed away)
+	# must fall at once instead of hovering above the hole.
+	first.state = first.STATE_IDLE
+	first.xi = 3
+	first.yi = 2
+	first.x = 56
+	first.y = 40
+	first.x_offset = 0
+	first.y_offset = 0
+	first.position = Vector2(56, 40)
+	first.current_cell = G.EMPTY_CELL
+	game.GRID[3][3] = G.Tile.TRAP
+	game.clear_bot_step(first)
+	first.ensure_supported(0.02)
+	check(first.state == first.STATE_FALLING, "An aligned bot above open air must fall at once")
+	first.state = first.STATE_WALK_FLOOR
+	first.x_offset = 4
+	first.position = Vector2(60, 40)
+	first.ensure_supported(0.02)
+	check(first.state == first.STATE_WALK_FLOOR, "A mid-step walker may finish its step briefly")
+	first.ensure_supported(0.4)
+	check(first.state == first.STATE_FALLING, "A walker stuck between cells must eventually fall")
+	game.GRID[3][3] = G.Tile.SOLID
+	first.state = first.STATE_IDLE
+	first.x_offset = 0
+	first.position = Vector2(56, 40)
+	first.ensure_supported(0.4)
+	check(first.state == first.STATE_IDLE, "Real floor must keep the bot standing")
+	game.GRID[3][3] = G.Tile.TRAP
+	first.current_cell = G.Tile.TRAP
+	first.ensure_supported(0.5)
+	check(first.state == first.STATE_IDLE, "Standing inside a dug row is supported")
+	first.current_cell = G.EMPTY_CELL
+
 	second.Body.free()
 	# Exit is assembled one row at a time, including one visual rung above
 	# the room; its logical cells are immediately available for navigation.
@@ -255,6 +289,23 @@ func _initialize() -> void:
 	check(not hero.is_solid_cell(8, 0), "The hero must be able to use another exit column")
 	hero.yi = 0
 	check(not hero.is_solid_cell(4, 0), "The hero must be able to step sideways in the hidden row")
+	# Digging from a ladder is allowed only at floor level with real
+	# ground underneath; otherwise the standing shot rules apply.
+	hero.xi = 6
+	hero.yi = 3
+	hero.y_offset = 0
+	game.GRID[4][6] = G.Tile.BRICKS
+	check(hero.ladder_shot_supported(), "A ladder user at floor level should dig")
+	hero.y_offset = -4
+	check(hero.ladder_shot_supported(), "Four pixels above floor level should still dig")
+	hero.y_offset = -6
+	check(not hero.ladder_shot_supported(), "Higher on the ladder must not dig")
+	hero.y_offset = 3
+	check(not hero.ladder_shot_supported(), "Below floor level must not dig")
+	hero.y_offset = 0
+	game.GRID[4][6] = G.Tile.LADDER
+	check(not hero.ladder_shot_supported(), "Hanging above a ladder is not standing on the ground")
+	game.GRID[4][6] = G.Tile.BRICKS
 	hero.ANIM.free()
 	hero.free()
 	game.finish_level_exit()

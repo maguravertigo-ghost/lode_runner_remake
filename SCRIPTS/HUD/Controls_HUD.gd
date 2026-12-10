@@ -19,7 +19,6 @@ var MIN:float = 0.55
 var MAX:float = 1.0
 
 @export var Debug_FLAGS:Label
-var Debug_draw_Holes:bool = true
 var pause_text:PixelFont
 
 
@@ -39,7 +38,7 @@ func _ready() -> void:
 	Hide_ALL_Buttons()
 	var version_label:Label = Label.new()
 	version_label.name = "VersionLabel"
-	version_label.text = "v0.2.18-dev | G: pause | C: paths | H: gold"
+	version_label.text = "v0.2.19-dev | G: pause | C: paths | H: gold"
 	VBOX_Container.add_child(version_label)
 	
 	G.GAME.Debug_Window.visible = false

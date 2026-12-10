@@ -18,12 +18,22 @@ func _initialize() -> void:
 	for direction:Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
 		bot.position = hero.position + direction * 16
 		check(not game.hero_hits_bot(hero, bot), "Touching edges must not kill the hero")
-		bot.position = hero.position + direction * 15
-		check(game.hero_hits_bot(hero, bot), "One-pixel overlap must kill from every side")
-	bot.position = hero.position + Vector2(11, 11)
-	check(not game.hero_hits_bot(hero, bot), "Diagonal collisions must use circle distance")
+		bot.position = hero.position + direction * 14
+		check(not game.hero_hits_bot(hero, bot), "Two pixels of margin must not kill")
+		bot.position = hero.position + direction * 13
+		check(game.hero_hits_bot(hero, bot), "A real overlap must kill from every side")
 	bot.position = hero.position + Vector2(10, 10)
+	check(not game.hero_hits_bot(hero, bot), "Diagonal collisions must use circle distance")
+	bot.position = hero.position + Vector2(9, 9)
 	check(game.hero_hits_bot(hero, bot), "Close diagonal overlap must be detected")
+	bot.position = hero.position + Vector2.RIGHT * 12
+	bot.state = bot.STATE_TRAPPED
+	bot.escape_phase = Bot_class.EscapePhase.WAIT
+	check(not game.hero_hits_bot(hero, bot), "A bot shaking inside its hole must not kill")
+	bot.escape_phase = Bot_class.EscapePhase.CLIMB
+	check(game.hero_hits_bot(hero, bot), "A climbing bot must still kill on overlap")
+	bot.escape_phase = Bot_class.EscapePhase.WAIT
+	bot.state = bot.STATE_IDLE
 	bot.state = bot.STATE_DIE
 	check(not game.hero_hits_bot(hero, bot), "A dying bot must not kill the hero")
 	bot.state = bot.STATE_RESPAWN

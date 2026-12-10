@@ -169,18 +169,23 @@ func _process(delta: float) -> void:
 			HOLES_ARR.remove_at(index)
 			counter.free()
 
-# First reject non-neighbouring cells, then compare circle centers. A 15px
-# distance gives at least one pixel of overlap for 16px sprites.
+# First reject non-neighbouring cells, then compare circle centers. Use a
+# 13px contact distance, leaving a little visual overlap before a hit.
 func hero_hits_bot(hero:Hero_class, bot:Bot_class) -> bool:
 	if not is_instance_valid(hero) or not is_instance_valid(bot):
 		return false
 	if bot.state == Character_class.STATE_DIE or bot.state == Character_class.STATE_RESPAWN:
 		return false
+	# A bot still shaking inside its hole cannot capture the hero; only the
+	# actual climb/step-out is dangerous.
+	if bot.state == Character_class.STATE_TRAPPED:
+		if bot.escape_phase == Bot_class.EscapePhase.WAIT or bot.escape_phase == Bot_class.EscapePhase.SHAKE:
+			return false
 	var hero_cell:Vector2i = cell_from_position(hero.position)
 	var bot_cell:Vector2i = cell_from_position(bot.position)
 	if absi(hero_cell.x - bot_cell.x) > 1 or absi(hero_cell.y - bot_cell.y) > 1:
 		return false
-	var contact_distance:float = float(G.Box_W - 1)
+	var contact_distance:float = float(G.Box_W - 3)
 	return hero.position.distance_squared_to(bot.position) <= contact_distance * contact_distance
 
 func check_hero_bot_collision() -> bool:
@@ -619,7 +624,8 @@ func finish_dissolving_hole(cell:Vector2i, hole:Object_class) -> void:
 		set_room_cell(cell, Vector2i(G.Tile.BRICKS, 0))
 		return
 	GRID[cell.y][cell.x] = G.Tile.TRAP
-	set_room_cell(cell, Vector2i(G.Tile.TRAP, 0))
+	# TRAP is logical terrain only: the open hole must show the black room.
+	erase_room_cell(cell)
 	Create_Hole_Regen_delay(cell)
 	# A bot arriving on the last dissolve frame cannot cancel the hole.
 	# It may be standing still, so do not rely on a cell-crossing event.
