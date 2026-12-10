@@ -16,14 +16,16 @@ func _ready() -> void:
 
 func register_source(source:Node2D) -> void:
 	for item:Dictionary in sources:
-		if item.source == source:
+		var source_ref:WeakRef = item.source
+		if source_ref.get_ref() == source:
 			return
-	sources.append({"source": source, "timer": randf_range(0.1, 0.7)})
+	sources.append({"source": weakref(source), "timer": randf_range(0.1, 0.7)})
 
 func _process(delta:float) -> void:
 	for i:int in range(sources.size() - 1, -1, -1):
 		var item:Dictionary = sources[i]
-		var source:Node2D = item.source
+		var source_ref:WeakRef = item.source
+		var source:Node2D = source_ref.get_ref() as Node2D
 		if not is_instance_valid(source) or source.is_queued_for_deletion():
 			sources.remove_at(i)
 			continue
@@ -36,10 +38,11 @@ func _process(delta:float) -> void:
 			for kind:int in 2:
 				var angle:float = randf_range(0.0, TAU)
 				var distance:float = RADIUS * sqrt(randf())
-				sparks.append({"source": source, "offset": Vector2(cos(angle), sin(angle)) * distance, "kind": kind, "age": 0.0})
+				sparks.append({"source": source_ref, "offset": Vector2(cos(angle), sin(angle)) * distance, "kind": kind, "age": 0.0})
 	for i:int in range(sparks.size() - 1, -1, -1):
 		var spark:Dictionary = sparks[i]
-		var source:Node2D = spark.source
+		var source_ref:WeakRef = spark.source
+		var source:Node2D = source_ref.get_ref() as Node2D
 		if not is_instance_valid(source) or source.is_queued_for_deletion() or not source.is_visible_in_tree():
 			sparks.remove_at(i)
 			continue
@@ -51,7 +54,8 @@ func _process(delta:float) -> void:
 
 func _draw() -> void:
 	for spark:Dictionary in sparks:
-		var source:Node2D = spark.source
+		var source_ref:WeakRef = spark.source
+		var source:Node2D = source_ref.get_ref() as Node2D
 		if not is_instance_valid(source) or not source.is_visible_in_tree():
 			continue
 		var kind:int = spark.kind
