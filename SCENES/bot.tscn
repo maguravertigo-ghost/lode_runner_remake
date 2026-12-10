@@ -388,4 +388,4 @@ Body = NodePath("Body")
 [node name="Body" type="AnimatedSprite2D" parent="."]
 material = SubResource("ShaderMaterial_d1dgt")
 sprite_frames = SubResource("SpriteFrames_opu3v")
-animation = &"walk_ladder_gold"
+animation = &"falling"
