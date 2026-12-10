@@ -106,7 +106,9 @@ func ladder_shot_supported() -> bool:
 
 func try_start_shot(shoot_dir:int) -> bool:
 	var ladder_shot:bool = state == STATE_WALK_LADDER or (current_cell == G.Tile.LADDER and state == STATE_IDLE)
-	if state != STATE_IDLE and state != STATE_WALK_FLOOR and state != STATE_WALK_LADDER:
+	# Hanging on a tube, the hero digs from the bar's edge like on a floor.
+	var tube_shot:bool = state == STATE_WALK_TUBE or (current_cell == G.Tile.TUBE and state == STATE_IDLE)
+	if state != STATE_IDLE and state != STATE_WALK_FLOOR and state != STATE_WALK_LADDER and state != STATE_WALK_TUBE:
 		return false
 	if ladder_shot and not ladder_shot_supported():
 		return false
@@ -117,6 +119,10 @@ func try_start_shot(shoot_dir:int) -> bool:
 	if G.GAME.GRID[low_yi][next_xi] != G.Tile.BRICKS:
 		return false
 	if G.GAME.GRID[yi][next_xi] >= G.Tile.PIT or G.GAME.GOLD_GRID[yi][next_xi] != 0:
+		return false
+	# For now only the tube's edge digs: the facing cell must be plain air
+	# (no tube, wall or ladder); the brick under that air is the dig target.
+	if tube_shot and G.GAME.GRID[yi][next_xi] != G.EMPTY_CELL:
 		return false
 	if not G.GAME.Make_Hole_in_the_floor(Vector2i(next_xi, low_yi)):
 		return false
@@ -130,7 +136,12 @@ func try_start_shot(shoot_dir:int) -> bool:
 	shot_ready = false
 	after_shot_delay = after_shot_delay_MAX
 	enter_state(STATE_SHOOT)
-	if ladder_shot:
+	if tube_shot:
+		# Keep the shooting state/timing, but hold the third tube frame.
+		ANIM.switch(_walk_tube)
+		ANIM.pause()
+		ANIM.frame = 2
+	elif ladder_shot:
 		# Keep the shooting state/timing, but hold the outward-foot frame.
 		ANIM.switch(_walk_ladder)
 		ANIM.pause()

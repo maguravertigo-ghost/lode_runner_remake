@@ -11,6 +11,15 @@ var score_text:String = ""
 var stage_label:PixelFont
 var score_label:PixelFont
 
+# Key auto-repeat with a speed ramp: one step per tap, and while the key is
+# held the steps repeat faster and faster until a reasonable top speed.
+const REPEAT_DELAY:float = 0.35    # hold time before the first auto step
+const REPEAT_START:float = 0.22    # first auto-repeat interval
+const REPEAT_MIN:float = 0.06      # fastest interval once the ramp is full
+const REPEAT_RAMP:float = 1.2      # seconds of holding to reach the fastest
+var hold_time:float = 0.0
+var repeat_timer:float = 0.0
+
 func setup(p_stage:int, p_score_text:String) -> void:
 	stage_number = p_stage
 	score_text = p_score_text
@@ -47,12 +56,30 @@ func _refresh() -> void:
 	stage_label.set_text("STAGE %d START" % stage_number, Color.WHITE)
 	score_label.set_text(score_text, Color.WHITE)
 
-func _process(_delta:float) -> void:
+func _process(delta:float) -> void:
 	if not visible:
 		return
-	if Input.is_action_just_pressed("up") or Input.is_action_just_pressed("ui_up"):
-		change_requested.emit(1)
-	elif Input.is_action_just_pressed("down") or Input.is_action_just_pressed("ui_down"):
-		change_requested.emit(-1)
-	elif Input.is_action_just_pressed("pause_game") or Input.is_action_just_pressed("ui_accept"):
+	if Input.is_action_just_pressed("pause_game") or Input.is_action_just_pressed("ui_accept"):
 		start_requested.emit()
+		return
+	var up_held:bool = Input.is_action_pressed("up") or Input.is_action_pressed("ui_up")
+	var down_held:bool = Input.is_action_pressed("down") or Input.is_action_pressed("ui_down")
+	if up_held == down_held:
+		# Neither key, or both at once: nothing happens and the ramp resets.
+		# With both held the next single key waits the full delay again.
+		hold_time = 0.0
+		repeat_timer = REPEAT_DELAY if up_held else 0.0
+		return
+	var direction:int = 1 if up_held else -1
+	if Input.is_action_just_pressed("up") or Input.is_action_just_pressed("ui_up") \
+	or Input.is_action_just_pressed("down") or Input.is_action_just_pressed("ui_down"):
+		# A fresh press steps once at once; holding starts the ramp.
+		change_requested.emit(direction)
+		hold_time = 0.0
+		repeat_timer = REPEAT_DELAY
+		return
+	hold_time += delta
+	repeat_timer -= delta
+	if repeat_timer <= 0.0:
+		change_requested.emit(direction)
+		repeat_timer = lerpf(REPEAT_START, REPEAT_MIN, clampf(hold_time / REPEAT_RAMP, 0.0, 1.0))

@@ -905,7 +905,7 @@ func start_level_select() -> void:
 	await fade_to(0.0)
 
 func on_select_level_change(step:int) -> void:
-	if not is_instance_valid(select_screen) or level_library.level_numbers.is_empty():
+	if not is_instance_valid(select_screen) or level_library.level_numbers.is_empty() or select_leaving:
 		return
 	var numbers:Array = level_library.level_numbers
 	var index:int = numbers.find(LEVEL)

@@ -62,7 +62,8 @@ func _ready() -> void:
 		block.add_child(item)
 		menu_items.append(item)
 
-	# The record sits near the bottom edge, below the menu items.
+	# The record sits near the bottom edge, below the menu items, one
+	# full text line lower than the block baseline.
 	hiscore_label = PixelFont.new()
 	hiscore_label.char_size = Vector2(10, 10)
 	hiscore_label.spacing = -1
@@ -75,8 +76,8 @@ func _ready() -> void:
 	hiscore_label.anchor_bottom = 5.0 / 6.0
 	hiscore_label.offset_left = -120.0
 	hiscore_label.offset_right = 120.0
-	hiscore_label.offset_top = -5.0
-	hiscore_label.offset_bottom = 5.0
+	hiscore_label.offset_top = 5.0
+	hiscore_label.offset_bottom = 15.0
 	refresh_hiscore()
 	_update_labels()
 
