@@ -4,7 +4,3 @@ res://ASSETS/Tilesets/main.tres
 res://SCENES/object.tscn
 res://SCENES/player.tscn
 res://SCENES/bot.tscn
-res://SCRIPTS/CHARACTER/Bot.gd
-res://SCRIPTS/GAMEPLAY/game.gd
-res://SCRIPTS/GAMEPLAY/intermission.gd
-res://SCRIPTS/HUD/Controls_HUD.gd
