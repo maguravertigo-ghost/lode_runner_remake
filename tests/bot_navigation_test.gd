@@ -333,18 +333,25 @@ func _initialize() -> void:
 	check(not hero.ladder_shot_supported(), "Hanging above a ladder is not standing on the ground")
 	game.GRID[4][6] = G.Tile.BRICKS
 	# One bonus item appears at the hero spawn point when the exit opens;
-	# only the hero collects it, for a fixed 1000 point bonus.
+	# only the hero collects it, for one extra life (capped at 99).
 	game.hero_spawn_index = Vector2i(6, 3)
 	game.spawn_bonus_item()
 	check(is_instance_valid(game.bonus_item), "The bonus item must spawn at the hero spawn cell")
 	check(game.cell_from_position(game.bonus_item.position) == game.hero_spawn_index, "The item must stand exactly at the spawn point")
-	var score_before:int = game.SCORE
+	game.LIVES = 5
+	game.pixel_font = PixelFont.new()
 	game.Player_link = hero
 	hero.position = game.bonus_item.position
 	game.update_bonus_item()
 	check(game.bonus_item == null, "The hero must collect the item on contact")
-	check(game.SCORE == score_before + 1000, "The item must award exactly 1000 points")
+	check(game.LIVES == 6, "The item must award exactly one extra life")
+	game.LIVES = 99
+	game.spawn_bonus_item()
+	hero.position = game.bonus_item.position
+	game.update_bonus_item()
+	check(game.LIVES == 99, "Extra lives must cap at 99")
 	game.Player_link = null
+	game.pixel_font.free()
 
 	hero.ANIM.free()
 	hero.free()

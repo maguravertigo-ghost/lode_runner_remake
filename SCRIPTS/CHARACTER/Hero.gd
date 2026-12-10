@@ -100,8 +100,9 @@ func ladder_shot_supported() -> bool:
 	var below:int = G.GAME.GRID[yi + 1][xi]
 	if below == G.Tile.BRICKS or below == G.Tile.SOLID:
 		return true
-	# The top rung works exactly like a floor when standing above it.
-	return below == G.Tile.LADDER and current_cell != G.Tile.LADDER
+	# A rung below is a floor-like perch at feet level: at the ladder top
+	# and also inside the ladder, above another rung.
+	return below == G.Tile.LADDER
 
 func try_start_shot(shoot_dir:int) -> bool:
 	var ladder_shot:bool = state == STATE_WALK_LADDER or (current_cell == G.Tile.LADDER and state == STATE_IDLE)

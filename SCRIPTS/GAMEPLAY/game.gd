@@ -44,10 +44,9 @@ var HI_SCORE:int = 0
 var hiscore_beaten:bool = false
 
 # One random fruit appears at the hero spawn point when the exit opens.
-# Bots ignore it; only the hero collects it, for a fixed score bonus.
+# Bots ignore it; only the hero collects it, for one extra life (max 99).
 const BONUS_ITEM_TEX:Texture2D = preload("res://ASSETS/ITEMS/Collection.png")
 const BONUS_ITEM_FRAMES:int = 8
-const BONUS_ITEM_SCORE:int = 1000
 var bonus_item:Sprite2D = null
 var hero_spawn_index:Vector2i = Vector2i(-1, -1)
 
@@ -495,10 +494,30 @@ func update_hud(hero_lives: int, gold_found: int, gold_total: int, bots: int) ->
 	# Текст с иконками (заменим # на иконки позже)
 	var text = "{ " + lives_str + "   | " + gold_str + "   } " + bots_str
 	#var text = "TEST PIXEL FONT - Some text = HERE *"
-	pixel_font.set_text(text, Color.WHITE)
+	if is_instance_valid(pixel_font):
+		pixel_font.set_text(text, Color.WHITE)
 
 static func score_text(value:int) -> String:
 	return str(value).pad_zeros(9)
+
+# Shared bottom score block: two lines raised one line above the bottom
+# edge so every overlay uses identical margins.
+func make_score_footer() -> PixelFont:
+	var footer:PixelFont = PixelFont.new()
+	footer.name = "ScoreFooter"
+	footer.char_size = Vector2(10, 10)
+	footer.spacing = 1
+	footer.vertical_alignment = 1
+	footer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	footer.z_as_relative = false
+	footer.z_index = 4080
+	footer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	footer.offset_bottom = -11.0
+	return footer
+
+func score_footer_text() -> String:
+	return "SCORE %s\nHI-SCORE %s" % [score_text(SCORE), score_text(HI_SCORE)]
 
 func load_hiscore() -> void:
 	var cfg:ConfigFile = ConfigFile.new()
@@ -784,7 +803,9 @@ func update_bonus_item() -> void:
 	effect.Body.play("gold_get")
 	bonus_item.queue_free()
 	bonus_item = null
-	add_score(BONUS_ITEM_SCORE)
+	# The fruit is worth one extra life, capped at 99.
+	LIVES = mini(LIVES + 1, START_LIVES)
+	update_hud(LIVES, Player_link.GOLD_collected, GOLD_TOTAL, BOT_TOTAL)
 
 func update_exit_ladder(delta:float) -> void:
 	if not exit_revealing:
@@ -855,6 +876,9 @@ func start_new_level_intro() -> void:
 
 func show_stage_start() -> void:
 	gameplay_active = false
+	# The reveal must show the room already centered on the hero.
+	if is_instance_valid(Player_link):
+		CAM_link.start_position()
 	Stage_TILES.hide()
 	level_objects.hide()
 	pixel_font.hide()
@@ -868,11 +892,15 @@ func show_stage_start() -> void:
 	stage_text.z_index = 4080
 	Game_Window.add_child(stage_text)
 	stage_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	stage_text.set_text("STAGE %d START\nSCORE %s\nHI-SCORE %s" % [LEVEL, score_text(SCORE), score_text(HI_SCORE)], Color.WHITE)
+	stage_text.set_text("STAGE %d START" % LEVEL, Color.WHITE)
+	var score_footer:PixelFont = make_score_footer()
+	Game_Window.add_child(score_footer)
+	score_footer.set_text(score_footer_text(), Color.WHITE)
 	await fade_to(0.0)
 	await get_tree().create_timer(1.8, false).timeout
 	await fade_to(1.0)
 	stage_text.queue_free()
+	score_footer.queue_free()
 	Stage_TILES.show()
 	level_objects.show()
 	pixel_font.show()
@@ -1056,18 +1084,9 @@ func finish_hero_death() -> void:
 	Game_Window.add_child(life_screen)
 	life_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	life_screen.set_text("STAGE %d\n%d LIFES LEFT" % [LEVEL, LIVES], Color.WHITE)
-	var score_footer:PixelFont = PixelFont.new()
-	score_footer.name = "ScoreFooter"
-	score_footer.char_size = Vector2(10, 10)
-	score_footer.spacing = 1
-	score_footer.vertical_alignment = 1
-	score_footer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	score_footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	score_footer.z_as_relative = false
-	score_footer.z_index = 4080
+	var score_footer:PixelFont = make_score_footer()
 	Game_Window.add_child(score_footer)
-	score_footer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	score_footer.set_text("SCORE %s\nHI-SCORE %s" % [score_text(SCORE), score_text(HI_SCORE)], Color.WHITE)
+	score_footer.set_text(score_footer_text(), Color.WHITE)
 	await fade_to(0.0)
 	# Placeholder for the future lives-screen melody; respects pause.
 	await get_tree().create_timer(2.0, false).timeout

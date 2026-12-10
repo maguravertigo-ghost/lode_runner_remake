@@ -38,7 +38,7 @@ func _ready() -> void:
 	Hide_ALL_Buttons()
 	var version_label:Label = Label.new()
 	version_label.name = "VersionLabel"
-	version_label.text = "v0.2.21-dev | G: pause | C: paths | N: gold | H: select"
+	version_label.text = "v0.2.22-dev | G: pause | C: paths | N: gold | H: select"
 	VBOX_Container.add_child(version_label)
 	
 	G.GAME.Debug_Window.visible = false
@@ -61,7 +61,7 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	# G is the START button: on the menu / game-over screen it confirms
 	# instead of pausing.
-	if not G.GAME.menu_active and not is_instance_valid(G.GAME.game_over_screen) and Input.is_action_just_pressed("pause_game"):
+	if G.GAME.gameplay_active and not G.GAME.menu_active and not is_instance_valid(G.GAME.game_over_screen) and Input.is_action_just_pressed("pause_game"):
 		get_tree().paused = not get_tree().paused
 		pause_text.visible = get_tree().paused
 	# Keep releases and presses in sync even while the game is paused.
