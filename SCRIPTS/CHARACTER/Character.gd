@@ -236,7 +236,9 @@ func move(delta: float) -> void:
 					if current_cell == G.Tile.LADDER:
 						can_change_state = true
 					else:
-						if current_cell == G.EMPTY_CELL:
+						# A dug hole is walkable: its player must still be
+						# able to grab a real ladder under the feet.
+						if current_cell == G.EMPTY_CELL or current_cell == G.Tile.TRAP:
 							if below_cell == G.Tile.LADDER:
 								can_change_state = true
 						else:

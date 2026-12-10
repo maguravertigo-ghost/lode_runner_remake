@@ -250,6 +250,32 @@ func _initialize() -> void:
 	check(first.state == first.STATE_IDLE, "Standing inside a dug row is supported")
 	first.current_cell = G.EMPTY_CELL
 
+	# A walker that fell into a dug hole above a ladder must be able to
+	# descend it - otherwise the hole becomes an inescapable trap.
+	game.clear_bot_step(first)
+	first.state = first.STATE_IDLE
+	first.xi = 4
+	first.yi = 2
+	first.x = 72
+	first.y = 40
+	first.x_offset = 0
+	first.y_offset = 0
+	first.position = Vector2(72, 40)
+	first.current_cell = G.Tile.TRAP
+	first.y_dir = 1
+	first.movement_delay = 0
+	game.GRID[2][4] = G.Tile.TRAP
+	game.GRID[3][4] = G.Tile.LADDER
+	first.move(0.016)
+	check(first.state == first.STATE_WALK_LADDER, "A walker inside a dug hole must grab the ladder under its feet")
+	game.GRID[3][4] = G.Tile.BRICKS
+	first.state = first.STATE_IDLE
+	first.y_dir = 1
+	first.movement_delay = 0
+	first.move(0.016)
+	check(first.state == first.STATE_IDLE and first.y_dir == 0, "Solid ground below must still block the descent")
+	first.y_dir = 0
+
 	second.Body.free()
 	# Exit is assembled one row at a time, including one visual rung above
 	# the room; its logical cells are immediately available for navigation.
@@ -306,6 +332,20 @@ func _initialize() -> void:
 	game.GRID[4][6] = G.Tile.LADDER
 	check(not hero.ladder_shot_supported(), "Hanging above a ladder is not standing on the ground")
 	game.GRID[4][6] = G.Tile.BRICKS
+	# One bonus item appears at the hero spawn point when the exit opens;
+	# only the hero collects it, for a fixed 1000 point bonus.
+	game.hero_spawn_index = Vector2i(6, 3)
+	game.spawn_bonus_item()
+	check(is_instance_valid(game.bonus_item), "The bonus item must spawn at the hero spawn cell")
+	check(game.bonus_item.position == game.get_position_from_GRID_indexes(game.hero_spawn_index), "The item must stand exactly at the spawn point")
+	var score_before:int = game.SCORE
+	game.Player_link = hero
+	hero.position = game.bonus_item.position
+	game.update_bonus_item()
+	check(game.bonus_item == null, "The hero must collect the item on contact")
+	check(game.SCORE == score_before + 1000, "The item must award exactly 1000 points")
+	game.Player_link = null
+
 	hero.ANIM.free()
 	hero.free()
 	game.finish_level_exit()

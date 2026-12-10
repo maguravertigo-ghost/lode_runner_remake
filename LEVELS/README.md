@@ -19,7 +19,7 @@ At startup the game discovers numbered files in `LEVELS/` and
 file; existing level files are loaded without re-scanning their screenshots.
 If no level file exists, an image is scanned and a successful result is saved
 under `user://levels/`. Loaded level data stays in memory. The shipped files
-allow the three screenshots to be removed without losing the levels.
+allow the screenshots to be removed without losing the levels.
 
 The importer is deliberately strict: it accepts uncropped, unscaled 16x16-tile
 screenshots with the same colour palette as these images. Unexpected colours,

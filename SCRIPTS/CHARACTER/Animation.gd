@@ -16,7 +16,8 @@ var frame:int = 0:
 	set(value):
 		if value != frame:
 			frame = value
-			Body_link.frame = frame
+			if Body_link != null:
+				Body_link.frame = frame
 			#prints("Body_link.frame = ", Body_link.frame)
 	get:
 		return frame
@@ -87,9 +88,10 @@ func switch(param_anim_name: StringName) -> void:
 	one_shot = layer.is_one_shot
 	anim_playhead = 0.0
 	frame = start_frame  # или 0? Вы используете 0 всегда. Лучше start_frame.
-	Body_link.play(_visual_animation())
-	Body_link.stop()
-	Body_link.set_frame_and_progress(start_frame, 0.0)
+	if Body_link != null:
+		Body_link.play(_visual_animation())
+		Body_link.stop()
+		Body_link.set_frame_and_progress(start_frame, 0.0)
 
 func _visual_animation() -> StringName:
 	var variant:StringName = StringName(str(active_animation) + visual_suffix)

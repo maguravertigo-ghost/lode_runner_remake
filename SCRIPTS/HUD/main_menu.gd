@@ -1,0 +1,84 @@
+## Main menu overlay: logo in the top third of the game window and a
+## centered menu block in the lower two thirds. Built entirely in code,
+## added as an overlay of the single game scene.
+class_name MainMenu_class
+extends Control
+
+signal start_requested
+
+const LOGO_TEXTURE:Texture2D = preload("res://ASSETS/LOGO/LOGO.png")
+const ITEM_LABELS:Array[String] = ["START GAME", "EDITOR MODE", "OPTIONS"]
+const ITEM_COLOR:Color = Color(0.55, 0.55, 0.55)
+
+var menu_items:Array[PixelFont] = []
+var selection:int = 0
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	z_as_relative = false
+	z_index = 4090
+
+	# Logo: horizontally centered, vertically centered inside the top
+	# third of the window so it never touches the screen edge.
+	var logo:TextureRect = TextureRect.new()
+	logo.texture = LOGO_TEXTURE
+	logo.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	logo.stretch_mode = TextureRect.STRETCH_KEEP
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(logo)
+	logo.anchor_left = 0.5
+	logo.anchor_right = 0.5
+	logo.anchor_top = 1.0 / 6.0
+	logo.anchor_bottom = 1.0 / 6.0
+	logo.offset_left = -LOGO_TEXTURE.get_width() / 2.0
+	logo.offset_right = LOGO_TEXTURE.get_width() / 2.0
+	logo.offset_top = -LOGO_TEXTURE.get_height() / 2.0
+	logo.offset_bottom = LOGO_TEXTURE.get_height() / 2.0
+
+	# Menu block: centered on X, its center on the 2/3 height line
+	# (the middle of the lower two thirds, just below the logo).
+	var block:VBoxContainer = VBoxContainer.new()
+	block.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(block)
+	block.anchor_left = 0.5
+	block.anchor_right = 0.5
+	block.anchor_top = 2.0 / 3.0
+	block.anchor_bottom = 2.0 / 3.0
+	block.offset_left = -120.0
+	block.offset_right = 120.0
+	block.offset_top = -19.0
+	block.offset_bottom = 19.0
+
+	for label:String in ITEM_LABELS:
+		var item:PixelFont = PixelFont.new()
+		item.char_size = Vector2(10, 10)
+		item.spacing = 1
+		item.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		item.custom_minimum_size = Vector2(240, 10)
+		block.add_child(item)
+		menu_items.append(item)
+	_update_labels()
+
+func _update_labels() -> void:
+	for index:int in menu_items.size():
+		menu_items[index].set_text(ITEM_LABELS[index], Color.WHITE if index == selection else ITEM_COLOR)
+
+func _process(_delta:float) -> void:
+	if not visible:
+		return
+	if Input.is_action_just_pressed("up") or Input.is_action_just_pressed("ui_up"):
+		selection = (selection + ITEM_LABELS.size() - 1) % ITEM_LABELS.size()
+		_update_labels()
+	elif Input.is_action_just_pressed("down") or Input.is_action_just_pressed("ui_down"):
+		selection = (selection + 1) % ITEM_LABELS.size()
+		_update_labels()
+	elif Input.is_action_just_pressed("pause_game") or Input.is_action_just_pressed("ui_accept"):
+		confirm_selection()
+
+func confirm_selection() -> void:
+	# Only START GAME works for now; EDITOR MODE and OPTIONS are placeholders.
+	if selection == 0:
+		start_requested.emit()

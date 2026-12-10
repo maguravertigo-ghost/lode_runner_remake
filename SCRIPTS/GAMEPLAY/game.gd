@@ -39,6 +39,18 @@ var BOT_TOTAL:int = 0
 
 var SCORE:int = G.ZERO # ???
 
+# One random fruit appears at the hero spawn point when the exit opens.
+# Bots ignore it; only the hero collects it, for a fixed score bonus.
+const BONUS_ITEM_TEX:Texture2D = preload("res://ASSETS/ITEMS/Collection.png")
+const BONUS_ITEM_FRAMES:int = 8
+const BONUS_ITEM_SCORE:int = 1000
+var bonus_item:Sprite2D = null
+var hero_spawn_index:Vector2i = Vector2i(-1, -1)
+
+# Main menu overlay (logo + menu block) shown before the first game start.
+var menu:MainMenu_class = null
+var menu_active:bool = false
+
 var GRID:Array[PackedInt32Array] = []
 # Immutable navigation terrain: dug holes and trapped bots must not change it.
 var PATH_GRID:Array[PackedInt32Array] = []
@@ -145,13 +157,18 @@ func _ready() -> void:
 		CAM_link.configure_room_bounds()
 	if GOLD_TOTAL == 0 and not exit_hidden_cells.is_empty():
 		Operate_with_WIN_LADDER()
-	call_deferred("start_new_level_intro")
+	menu = MainMenu_class.new()
+	Game_Window.add_child(menu)
+	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu.start_requested.connect(start_game_from_menu)
+	menu_active = true
 
 func _process(delta: float) -> void:
 	if not gameplay_active:
 		return
 	if check_hero_bot_collision():
 		return
+	update_bonus_item()
 	update_exit_ladder(delta)
 	update_bot_path_pool(delta)
 	# A bot arriving while a brick is dissolving cancels the dig.
@@ -506,6 +523,7 @@ func get_position_from_GRID_indexes(param_Index_vec:Vector2i) -> Vector2i:
 	return Vector2(x_pos, y_pos)
 
 func create_Player_Character(param_Index_vec:Vector2i) -> void:
+	hero_spawn_index = param_Index_vec
 	erase_room_cell(param_Index_vec)
 	prints("# create_Player_Character~ param_Index_vec: ", param_Index_vec)
 	Player_link = G.Player_SRC.instantiate()
@@ -703,10 +721,43 @@ func Operate_with_WIN_LADDER() -> void:
 	exit_reveal_cells.sort_custom(func(a:Vector2i, b:Vector2i) -> bool:
 		return a.y > b.y if a.y != b.y else a.x < b.x
 	)
+	spawn_bonus_item()
 	victory_music_requested.emit()
 	exit_reveal_index = 0
 	exit_reveal_timer = 0.0
 	exit_revealing = true
+
+# One random item from the collection appears on the floor at the exact
+# point where the hero starts/respawns this stage.
+func spawn_bonus_item() -> void:
+	if is_instance_valid(bonus_item) or hero_spawn_index.x < 0 or hero_spawn_index.x >= G.Columns or hero_spawn_index.y < 0 or hero_spawn_index.y >= G.Rows:
+		return
+	var sprite:Sprite2D = Sprite2D.new()
+	sprite.name = "BonusItem"
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sprite.z_as_relative = false
+	sprite.z_index = 550
+	var atlas:AtlasTexture = AtlasTexture.new()
+	atlas.atlas = BONUS_ITEM_TEX
+	atlas.region = Rect2(randi_range(0, BONUS_ITEM_FRAMES - 1) * G.Box_W, 0, G.Box_W, G.Box_W)
+	sprite.texture = atlas
+	sprite.position = get_position_from_GRID_indexes(hero_spawn_index)
+	gameplay_container().add_child(sprite)
+	bonus_item = sprite
+
+func update_bonus_item() -> void:
+	if not is_instance_valid(bonus_item) or not is_instance_valid(Player_link):
+		return
+	if cell_from_position(Player_link.position) != hero_spawn_index:
+		return
+	var effect:Object_class = G.Object_SRC.instantiate()
+	effect._init(true)
+	effect.position = bonus_item.position
+	gameplay_container().add_child(effect)
+	effect.Body.play("gold_get")
+	bonus_item.queue_free()
+	bonus_item = null
+	SCORE += BONUS_ITEM_SCORE
 
 func update_exit_ladder(delta:float) -> void:
 	if not exit_revealing:
@@ -753,6 +804,16 @@ func fade_to(alpha:float) -> void:
 	var tween:Tween = create_tween()
 	tween.tween_property(transition_rect, "color:a", alpha, 0.45)
 	await tween.finished
+
+# START GAME on the menu: begin the regular flow (stage start + camera
+# tour). The overlay itself never reloads the scene.
+func start_game_from_menu() -> void:
+	if not menu_active:
+		return
+	menu_active = false
+	if is_instance_valid(menu):
+		menu.hide()
+	call_deferred("start_new_level_intro")
 
 # This overlay is also used on the very first level, before the camera tour.
 func start_new_level_intro() -> void:
@@ -856,6 +917,7 @@ func rebuild_level() -> void:
 		counter.free()
 	HOLES_ARR.clear()
 	dissolving_holes.clear()
+	bonus_item = null
 	bot_step_claims.clear()
 	bot_step_requests.clear()
 	bot_step_queues.clear()
