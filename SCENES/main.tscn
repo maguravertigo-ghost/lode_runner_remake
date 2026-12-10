@@ -134,7 +134,6 @@ Frame_Container = NodePath("..")
 CONTROLS = NodePath("../../../CONTROLS")
 
 [node name="stage_tiles" type="TileMapLayer" parent="Stage_BG/Game_window/CAM"]
-visible = false
 z_index = 500
 z_as_relative = false
 texture_filter = 1
