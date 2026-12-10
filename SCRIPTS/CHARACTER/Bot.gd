@@ -27,6 +27,15 @@ var priority_faller:Bot_class = null
 # away, a brick phase ended), the walker starts falling instead of freezing.
 var unsupported_time:float = 0.0
 
+# Respawn pulsation (yo-yo): frames run forward to the last one, backward to
+# the first, and so on. The bot materializes only when the last frame is
+# reached AND its cell is free at that exact moment. The spawn row stays the
+# visible top row - the player must always see where a bot reappears.
+@export var respawn_frame_seconds:float = 0.1
+var respawn_timer:float = 0.0
+var respawn_frame_index:int = 0
+var respawn_forward:bool = true
+
 # Escape timings can be tuned in the inspector without changing normal movement.
 @export var trapped_wait_seconds:float = 0.7
 @export var trapped_shake_step_seconds:float = 0.07
@@ -503,6 +512,29 @@ func ensure_supported(delta:float) -> void:
 		ai_direction = Vector2i.ZERO
 		enter_state(STATE_FALLING)
 
+func process_respawn(delta:float) -> void:
+	respawn_timer += delta
+	var interval:float = maxf(respawn_frame_seconds, 0.001)
+	while respawn_timer >= interval:
+		respawn_timer -= interval
+		if respawn_forward:
+			if respawn_frame_index >= 3:
+				# At the end of a pulse the cell must be free to appear.
+				if not bot_blocks_cell(Vector2i(xi, yi)):
+					enter_state(STATE_FALLING)
+					return
+				respawn_forward = false
+				respawn_frame_index = 2
+			else:
+				respawn_frame_index += 1
+		else:
+			if respawn_frame_index <= 0:
+				respawn_forward = true
+				respawn_frame_index = 1
+			else:
+				respawn_frame_index -= 1
+		ANIM.frame = respawn_frame_index
+
 func process_bot(delta: float) -> void:
 	# The center, not the stored escape-cell coordinates, determines whether
 	# the bot is inside a restored brick. Check throughout its entire cycle.
@@ -536,6 +568,9 @@ func process_bot(delta: float) -> void:
 					is_empty_cell = true
 					var new_position_vec:Vector2i = G.GAME.get_position_from_GRID_indexes(respawn_index)
 					setup(new_position_vec.x, new_position_vec.y, respawn_index.x, respawn_index.y)
+					respawn_timer = 0.0
+					respawn_frame_index = 0
+					respawn_forward = true
 					enter_state(STATE_RESPAWN)
 		return
 	else:
@@ -544,9 +579,7 @@ func process_bot(delta: float) -> void:
 			return
 		else:
 			if state == STATE_RESPAWN:
-				ANIM.process(delta)
-				if ANIM.anim_speed == 0:
-					enter_state(STATE_FALLING)
+				process_respawn(delta)
 				return
 	
 	# Movement is grid-aligned but xi/yi change at the cell boundary. Wait

@@ -353,6 +353,32 @@ func _initialize() -> void:
 	game.Player_link = null
 	game.pixel_font.free()
 
+	# Respawn pulsates yo-yo until its cell is free; only then it appears.
+	var blocker:Bot_class = Bot_class.new()
+	var spawner:Bot_class = Bot_class.new()
+	game.BOTS_ARR.append(blocker)
+	game.BOTS_ARR.append(spawner)
+	var spawn_cell:Vector2i = Vector2i(10, 1)
+	spawner.xi = spawn_cell.x
+	spawner.yi = spawn_cell.y
+	spawner.position = game.get_position_from_GRID_indexes(spawn_cell)
+	spawner.state = spawner.STATE_RESPAWN
+	blocker.position = spawner.position
+	spawner.process_respawn(1.0)
+	check(spawner.state == spawner.STATE_RESPAWN, "Respawn must wait while its cell is occupied")
+	spawner.process_respawn(1.0)
+	check(spawner.state == spawner.STATE_RESPAWN, "The pulse must continue while the cell stays blocked")
+	blocker.position = Vector2(0, 0)
+	var waited:float = 0.0
+	while spawner.state == spawner.STATE_RESPAWN and waited < 2.0:
+		spawner.process_respawn(0.1)
+		waited += 0.1
+	check(spawner.state == spawner.STATE_FALLING, "A free cell at the end of a pulse must complete the respawn")
+	spawner.ANIM.free()
+	blocker.ANIM.free()
+	spawner.free()
+	blocker.free()
+
 	hero.ANIM.free()
 	hero.free()
 	game.finish_level_exit()
