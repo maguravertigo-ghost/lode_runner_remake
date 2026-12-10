@@ -34,6 +34,7 @@ var room_size:Vector2i = Vector2i.ZERO
 var visible_top_row:int = 1
 
 const START_LIVES:int = 1
+const MAX_LIVES:int = 99
 const HISCORE_PATH:String = "user://hiscore.cfg"
 var LIVES:int = START_LIVES
 var GOLD_TOTAL:int = 0
@@ -515,8 +516,9 @@ func set_game_layers_visible(shown:bool) -> void:
 		pixel_font.hide()
 	if is_instance_valid(sparkles):
 		sparkles.visible = shown
+	# The touch buttons overlay stays hidden everywhere for now.
 	if is_instance_valid(CAM_link) and is_instance_valid(CAM_link.CONTROLS):
-		CAM_link.CONTROLS.visible = shown
+		CAM_link.CONTROLS.visible = false
 
 static func score_text(value:int) -> String:
 	return str(value).pad_zeros(9)
@@ -825,7 +827,7 @@ func update_bonus_item() -> void:
 	bonus_item.queue_free()
 	bonus_item = null
 	# The fruit is worth one extra life, capped at 99.
-	LIVES = mini(LIVES + 1, START_LIVES)
+	LIVES = mini(LIVES + 1, MAX_LIVES)
 	update_hud(LIVES, Player_link.GOLD_collected, GOLD_TOTAL, BOT_TOTAL)
 
 func update_exit_ladder(delta:float) -> void:
