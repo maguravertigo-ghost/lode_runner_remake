@@ -55,7 +55,7 @@ func _ready() -> void:
 	for label:String in ITEM_LABELS:
 		var item:PixelFont = PixelFont.new()
 		item.char_size = Vector2(10, 10)
-		item.spacing = 1
+		item.spacing = -1
 		item.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		item.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		item.custom_minimum_size = Vector2(240, 10)
@@ -65,7 +65,7 @@ func _ready() -> void:
 	# The record sits near the bottom edge, below the menu items.
 	hiscore_label = PixelFont.new()
 	hiscore_label.char_size = Vector2(10, 10)
-	hiscore_label.spacing = 1
+	hiscore_label.spacing = -1
 	hiscore_label.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	hiscore_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hiscore_label)

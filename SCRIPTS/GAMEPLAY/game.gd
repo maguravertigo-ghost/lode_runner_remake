@@ -172,6 +172,7 @@ func _ready() -> void:
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.start_requested.connect(start_game_from_menu)
 	menu_active = true
+	set_game_layers_visible(false)
 
 func _process(delta: float) -> void:
 	if not gameplay_active:
@@ -501,6 +502,22 @@ func update_hud(hero_lives: int, gold_found: int, gold_total: int, bots: int) ->
 	if is_instance_valid(pixel_font):
 		pixel_font.set_text(text, Color.WHITE)
 
+# The menu and full-screen overlays show only their own layer: room,
+# characters, gold, HUD, sparkles and touch controls stay hidden.
+func set_game_layers_visible(shown:bool) -> void:
+	if shown:
+		Stage_TILES.show()
+		level_objects.show()
+		pixel_font.show()
+	else:
+		Stage_TILES.hide()
+		level_objects.hide()
+		pixel_font.hide()
+	if is_instance_valid(sparkles):
+		sparkles.visible = shown
+	if is_instance_valid(CAM_link) and is_instance_valid(CAM_link.CONTROLS):
+		CAM_link.CONTROLS.visible = shown
+
 static func score_text(value:int) -> String:
 	return str(value).pad_zeros(9)
 
@@ -510,7 +527,7 @@ func make_score_footer() -> PixelFont:
 	var footer:PixelFont = PixelFont.new()
 	footer.name = "ScoreFooter"
 	footer.char_size = Vector2(10, 10)
-	footer.spacing = 1
+	footer.spacing = -1
 	footer.vertical_alignment = 1
 	footer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -877,9 +894,7 @@ func start_game_from_menu() -> void:
 func start_level_select() -> void:
 	flow_busy = true
 	gameplay_active = false
-	Stage_TILES.hide()
-	level_objects.hide()
-	pixel_font.hide()
+	set_game_layers_visible(false)
 	select_screen = StageSelectScreen_class.new()
 	select_screen.name = "StageSelect"
 	Game_Window.add_child(select_screen)
@@ -912,7 +927,7 @@ func on_select_level_start() -> void:
 		select_screen = null
 	install_level(LEVEL)
 	rebuild_level()
-	pixel_font.show()
+	set_game_layers_visible(true)
 	if is_instance_valid(Player_link):
 		CAM_link.start_position()
 	await fade_to(0.0)
@@ -1075,6 +1090,7 @@ func rebuild_level() -> void:
 
 
 func show_game_over() -> void:
+	set_game_layers_visible(false)
 	game_over_screen = GameOverScreen_class.new()
 	game_over_screen.name = "GameOver"
 	Game_Window.add_child(game_over_screen)
@@ -1098,7 +1114,7 @@ func on_game_over_start() -> void:
 	if install_level(first):
 		LEVEL = first
 	rebuild_level()
-	pixel_font.show()
+	set_game_layers_visible(false)
 	if is_instance_valid(menu):
 		menu.refresh_hiscore()
 		menu.show()

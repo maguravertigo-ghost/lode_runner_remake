@@ -70,9 +70,11 @@ func _ready() -> void:
 func _make_font() -> PixelFont:
 	var font:PixelFont = PixelFont.new()
 	font.char_size = Vector2(10, 10)
-	font.spacing = 1
+	font.spacing = -1
 	font.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	font.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# One full line height, so stacked labels never overlap.
+	font.custom_minimum_size = Vector2(240, 10)
 	return font
 
 func _refresh() -> void:
