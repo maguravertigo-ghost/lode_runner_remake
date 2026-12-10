@@ -140,6 +140,8 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if not gameplay_active:
 		return
+	if check_hero_bot_collision():
+		return
 	update_exit_ladder(delta)
 	update_bot_path_pool(delta)
 	# A bot arriving while a brick is dissolving cancels the dig.
@@ -156,6 +158,38 @@ func _process(delta: float) -> void:
 			Regen_Hole_in_the_floor(counter.index_pos)
 			HOLES_ARR.remove_at(index)
 			counter.free()
+
+# First reject non-neighbouring cells, then compare circle centers. A 15px
+# distance gives at least one pixel of overlap for 16px sprites.
+func hero_hits_bot(hero:Hero_class, bot:Bot_class) -> bool:
+	if not is_instance_valid(hero) or not is_instance_valid(bot):
+		return false
+	if bot.state == Character_class.STATE_DIE or bot.state == Character_class.STATE_RESPAWN:
+		return false
+	var hero_cell:Vector2i = cell_from_position(hero.position)
+	var bot_cell:Vector2i = cell_from_position(bot.position)
+	if absi(hero_cell.x - bot_cell.x) > 1 or absi(hero_cell.y - bot_cell.y) > 1:
+		return false
+	var contact_distance:float = float(G.Box_W - 1)
+	return hero.position.distance_squared_to(bot.position) <= contact_distance * contact_distance
+
+func check_hero_bot_collision() -> bool:
+	if not gameplay_active or flow_busy or level_completed or not is_instance_valid(Player_link):
+		return false
+	for bot:Bot_class in BOTS_ARR:
+		if hero_hits_bot(Player_link, bot):
+			begin_hero_death()
+			return true
+	return false
+
+func begin_hero_death() -> void:
+	if flow_busy or not gameplay_active or level_completed or not is_instance_valid(Player_link):
+		return
+	flow_busy = true
+	gameplay_active = false
+	LIVES = maxi(LIVES - 1, 0)
+	update_hud(LIVES, Player_link.GOLD_collected, GOLD_TOTAL, BOT_TOTAL)
+	Player_link.begin_death()
 
 func update_bot_path_pool(delta:float) -> void:
 	if not is_instance_valid(Player_link) or BOTS_ARR.is_empty() or PATH_GRID.is_empty():
@@ -594,10 +628,10 @@ func build_Bricks_in_the_floor(param_Index_vec:Vector2i) -> void:
 			bot.enter_state(bot.STATE_DIE)
 			bot.is_empty_cell = false
 
-	# Brick restoration can kill the hero. Lives and the death overlay are
-	# deliberately not implemented; just rebuild the same room.
-	if is_instance_valid(Player_link) and cell_from_position(Player_link.position) == param_Index_vec and not flow_busy:
-		call_deferred("restart_level")
+	# The completed brick, not the regeneration animation's earlier frames,
+	# kills a hero whose center is still inside it.
+	if is_instance_valid(Player_link) and cell_from_position(Player_link.position) == param_Index_vec:
+		begin_hero_death()
 
 
 func Operate_with_WIN_LADDER() -> void:
@@ -777,13 +811,35 @@ func rebuild_level() -> void:
 		Operate_with_WIN_LADDER()
 
 
-func restart_level() -> void:
-	if flow_busy:
+# No game-over/menu yet: at zero lives the same level can still be retried.
+# This also prevents the counter ever becoming negative during testing.
+func finish_hero_death() -> void:
+	if not flow_busy or not is_instance_valid(Player_link) or Player_link.state != Character_class.STATE_DIE:
 		return
-	flow_busy = true
-	gameplay_active = false
 	await fade_to(1.0)
+	pixel_font.hide()
+	Stage_TILES.hide()
+	level_objects.hide()
+	level_objects.process_mode = Node.PROCESS_MODE_DISABLED
+	var life_screen:PixelFont = PixelFont.new()
+	life_screen.name = "LivesIntermission"
+	life_screen.char_size = Vector2(10, 10)
+	life_screen.spacing = -1
+	life_screen.line_spacing = 8
+	life_screen.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	life_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	life_screen.z_as_relative = false
+	life_screen.z_index = 4080
+	Game_Window.add_child(life_screen)
+	life_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	life_screen.set_text("STAGE %d\n%d LIFES LEFT" % [LEVEL, LIVES], Color.WHITE)
+	await fade_to(0.0)
+	# Placeholder for the future lives-screen melody; respects pause.
+	await get_tree().create_timer(2.0, false).timeout
+	await fade_to(1.0)
+	life_screen.queue_free()
 	rebuild_level()
+	pixel_font.show()
 	await fade_to(0.0)
 	flow_busy = false
 	start_camera_intro()

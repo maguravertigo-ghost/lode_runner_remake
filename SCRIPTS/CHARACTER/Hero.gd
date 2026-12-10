@@ -13,6 +13,8 @@ var after_shot_delay:int = 0
 
 var TEMP_STATE:int
 var shot_cell:Vector2i = Vector2i(-1, -1)
+var death_wait:float = 0.0
+var death_transition_started:bool = false
 
 # ------------------------------------------------
 # Ввод с клавиатуры или джойстика
@@ -33,6 +35,9 @@ func _ready() -> void:
 	ANIM.switch(_idle)
 
 func _process(delta: float) -> void:
+	if state == STATE_DIE:
+		process_death(delta)
+		return
 	if not G.GAME.gameplay_active:
 		return
 	# A successful shot owns movement until both the animation and alignment
@@ -58,9 +63,29 @@ func _process(delta: float) -> void:
 			Body.scale.x = -face_dir
 
 	move(delta)
+	if G.GAME.check_hero_bot_collision():
+		return
 	G.CAM.update_position()
 	if G.GAME.exit_ready and yi < G.GAME.visible_top_row and xi == G.GAME.Secret_Ladder_index_vec.x and x_offset == 0 and y_offset == 0:
 		G.GAME.finish_level_exit()
+
+func begin_death() -> void:
+	x_dir = 0
+	y_dir = 0
+	death_wait = 0.0
+	death_transition_started = false
+	enter_state(STATE_DIE)
+
+func process_death(delta:float) -> void:
+	if death_transition_started:
+		return
+	if ANIM.anim_speed > 0.0:
+		ANIM.process(delta)
+		return
+	death_wait += delta
+	if death_wait >= 1.5:
+		death_transition_started = true
+		G.GAME.call_deferred("finish_hero_death")
 
 func try_start_shot(shoot_dir:int) -> bool:
 	if state != STATE_IDLE and state != STATE_WALK_FLOOR:
