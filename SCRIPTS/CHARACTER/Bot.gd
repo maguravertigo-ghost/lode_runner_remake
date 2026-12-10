@@ -15,7 +15,7 @@ var ai_target_cell:Vector2i = Vector2i(-1, -1)
 var ai_direction:Vector2i = Vector2i.ZERO
 # The shared field is rebuilt when the player's navigation cell changes.
 var ai_route_goal:Vector2i = Vector2i(-1, -1)
-@export var detour_wait_seconds:float = 0.45
+@export var detour_wait_seconds:float = 0.6
 var queue_wait_time:float = 0.0
 var detour_cells:Array[Vector2i] = []
 var detour_goal:Vector2i = Vector2i(-1, -1)
@@ -487,7 +487,9 @@ func ensure_supported(delta:float) -> void:
 	if current_cell != G.EMPTY_CELL:
 		unsupported_time = 0.0
 		return
-	if is_solid_cell(xi, yi + 1) or G.GAME.trapped_bot_at(Vector2i(xi, yi + 1)):
+	# A ladder below is real support too (walking across a ladder top must
+	# never be treated as hovering - that bounced bots forever).
+	if is_solid_cell(xi, yi + 1) or (yi + 1 < G.Rows and G.GAME.GRID[yi + 1][xi] >= G.Tile.LADDER) or G.GAME.trapped_bot_at(Vector2i(xi, yi + 1)):
 		unsupported_time = 0.0
 		return
 	unsupported_time += delta
@@ -595,6 +597,7 @@ func process_bot(delta: float) -> void:
 				ANIM.pause()
 			waiting_for_bot = true
 			return
+		queue_wait_time = 0.0
 
 	# If diagonal centering is the only blocked component, descend vertically
 	# first, then resume centering once there is room. No overlap is permitted.
@@ -613,11 +616,6 @@ func process_bot(delta: float) -> void:
 			blocker.try_clear_falling_column(self)
 		elif blocker.state == STATE_FALLING:
 			try_clear_falling_column(blocker)
-		if state != STATE_FALLING and x_offset == 0 and y_offset == 0:
-			queue_wait_time += delta
-			if queue_wait_time >= detour_wait_seconds:
-				try_detour()
-				queue_wait_time = 0.0
 		if not waiting_for_bot:
 			ANIM.pause()
 		waiting_for_bot = true
@@ -625,5 +623,4 @@ func process_bot(delta: float) -> void:
 	if waiting_for_bot:
 		waiting_for_bot = false
 		ANIM.resume()
-	queue_wait_time = 0.0
 	move(delta)

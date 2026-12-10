@@ -337,7 +337,7 @@ func _initialize() -> void:
 	game.hero_spawn_index = Vector2i(6, 3)
 	game.spawn_bonus_item()
 	check(is_instance_valid(game.bonus_item), "The bonus item must spawn at the hero spawn cell")
-	check(game.bonus_item.position == game.get_position_from_GRID_indexes(game.hero_spawn_index), "The item must stand exactly at the spawn point")
+	check(game.cell_from_position(game.bonus_item.position) == game.hero_spawn_index, "The item must stand exactly at the spawn point")
 	var score_before:int = game.SCORE
 	game.Player_link = hero
 	hero.position = game.bonus_item.position

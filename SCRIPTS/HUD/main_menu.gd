@@ -11,6 +11,7 @@ const ITEM_LABELS:Array[String] = ["START GAME", "EDITOR MODE", "OPTIONS"]
 const ITEM_COLOR:Color = Color(0.55, 0.55, 0.55)
 
 var menu_items:Array[PixelFont] = []
+var hiscore_label:PixelFont
 var selection:int = 0
 
 func _ready() -> void:
@@ -60,7 +61,28 @@ func _ready() -> void:
 		item.custom_minimum_size = Vector2(240, 10)
 		block.add_child(item)
 		menu_items.append(item)
+
+	# The record sits near the bottom edge, below the menu items.
+	hiscore_label = PixelFont.new()
+	hiscore_label.char_size = Vector2(10, 10)
+	hiscore_label.spacing = 1
+	hiscore_label.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	hiscore_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(hiscore_label)
+	hiscore_label.anchor_left = 0.5
+	hiscore_label.anchor_right = 0.5
+	hiscore_label.anchor_top = 5.0 / 6.0
+	hiscore_label.anchor_bottom = 5.0 / 6.0
+	hiscore_label.offset_left = -120.0
+	hiscore_label.offset_right = 120.0
+	hiscore_label.offset_top = -5.0
+	hiscore_label.offset_bottom = 5.0
+	refresh_hiscore()
 	_update_labels()
+
+func refresh_hiscore() -> void:
+	if is_instance_valid(hiscore_label):
+		hiscore_label.set_text("HI-SCORE " + Game_class.score_text(G.GAME.HI_SCORE), Color.WHITE)
 
 func _update_labels() -> void:
 	for index:int in menu_items.size():

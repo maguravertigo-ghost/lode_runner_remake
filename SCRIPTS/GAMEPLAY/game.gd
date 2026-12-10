@@ -33,11 +33,15 @@ var room_size:Vector2i = Vector2i.ZERO
 # Row 0 is the hidden headroom above the visible room (TileMap y = -1).
 var visible_top_row:int = 1
 
-var LIVES:int = 99
+const START_LIVES:int = 99
+const HISCORE_PATH:String = "user://hiscore.cfg"
+var LIVES:int = START_LIVES
 var GOLD_TOTAL:int = 0
 var BOT_TOTAL:int = 0
 
 var SCORE:int = G.ZERO # ???
+var HI_SCORE:int = 0
+var hiscore_beaten:bool = false
 
 # One random fruit appears at the hero spawn point when the exit opens.
 # Bots ignore it; only the hero collects it, for a fixed score bonus.
@@ -50,6 +54,8 @@ var hero_spawn_index:Vector2i = Vector2i(-1, -1)
 # Main menu overlay (logo + menu block) shown before the first game start.
 var menu:MainMenu_class = null
 var menu_active:bool = false
+var game_over_screen:GameOverScreen_class = null
+var game_over_leaving:bool = false
 
 var GRID:Array[PackedInt32Array] = []
 # Immutable navigation terrain: dug holes and trapped bots must not change it.
@@ -99,6 +105,7 @@ func _ready() -> void:
 	# ~
 	G.GAME = self
 	G.CAM = CAM_link
+	load_hiscore()
 	gameplay_active = false
 	Stage_TILES.show()
 	var intermission_layer:TileMapLayer = CAM_link.get_node("intermission_stage")
@@ -490,6 +497,26 @@ func update_hud(hero_lives: int, gold_found: int, gold_total: int, bots: int) ->
 	#var text = "TEST PIXEL FONT - Some text = HERE *"
 	pixel_font.set_text(text, Color.WHITE)
 
+static func score_text(value:int) -> String:
+	return str(value).pad_zeros(9)
+
+func load_hiscore() -> void:
+	var cfg:ConfigFile = ConfigFile.new()
+	if cfg.load(HISCORE_PATH) == OK:
+		HI_SCORE = int(cfg.get_value("score", "value", 0))
+
+func save_hiscore() -> void:
+	var cfg:ConfigFile = ConfigFile.new()
+	cfg.set_value("score", "value", HI_SCORE)
+	cfg.save(HISCORE_PATH)
+
+func add_score(amount:int) -> void:
+	SCORE += amount
+	if SCORE > HI_SCORE:
+		HI_SCORE = SCORE
+		hiscore_beaten = true
+		save_hiscore()
+
 func clear_GRID() -> void:
 	GRID.clear()
 	
@@ -757,7 +784,7 @@ func update_bonus_item() -> void:
 	effect.Body.play("gold_get")
 	bonus_item.queue_free()
 	bonus_item = null
-	SCORE += BONUS_ITEM_SCORE
+	add_score(BONUS_ITEM_SCORE)
 
 func update_exit_ladder(delta:float) -> void:
 	if not exit_revealing:
@@ -813,6 +840,10 @@ func start_game_from_menu() -> void:
 	menu_active = false
 	if is_instance_valid(menu):
 		menu.hide()
+	SCORE = 0
+	hiscore_beaten = false
+	LIVES = START_LIVES
+	update_hud(LIVES, 0, GOLD_TOTAL, BOT_TOTAL)
 	call_deferred("start_new_level_intro")
 
 # This overlay is also used on the very first level, before the camera tour.
@@ -837,7 +868,7 @@ func show_stage_start() -> void:
 	stage_text.z_index = 4080
 	Game_Window.add_child(stage_text)
 	stage_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	stage_text.set_text("STAGE %d START" % LEVEL, Color.WHITE)
+	stage_text.set_text("STAGE %d START\nSCORE %s\nHI-SCORE %s" % [LEVEL, score_text(SCORE), score_text(HI_SCORE)], Color.WHITE)
 	await fade_to(0.0)
 	await get_tree().create_timer(1.8, false).timeout
 	await fade_to(1.0)
@@ -902,7 +933,7 @@ func finish_intermission() -> void:
 	intermission.restore_placeholders(layer)
 	intermission.queue_free()
 	intermission = null
-	SCORE += (Player_link.GOLD_collected + BOT_TOTAL) * 100
+	add_score((Player_link.GOLD_collected + BOT_TOTAL) * 100)
 	var next:int = level_library.next_level(LEVEL)
 	if install_level(next):
 		LEVEL = next
@@ -969,8 +1000,39 @@ func rebuild_level() -> void:
 		Operate_with_WIN_LADDER()
 
 
-# No game-over/menu yet: at zero lives the same level can still be retried.
-# This also prevents the counter ever becoming negative during testing.
+func show_game_over() -> void:
+	game_over_screen = GameOverScreen_class.new()
+	game_over_screen.name = "GameOver"
+	Game_Window.add_child(game_over_screen)
+	game_over_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	game_over_screen.setup(SCORE, HI_SCORE, hiscore_beaten)
+	game_over_screen.start_pressed.connect(on_game_over_start)
+	await fade_to(0.0)
+
+# START on the game-over screen: 1.5s hold, fade, then the main menu with
+# a freshly installed level 1 behind it.
+func on_game_over_start() -> void:
+	if game_over_leaving:
+		return
+	game_over_leaving = true
+	await get_tree().create_timer(1.5, false).timeout
+	await fade_to(1.0)
+	if is_instance_valid(game_over_screen):
+		game_over_screen.queue_free()
+		game_over_screen = null
+	var first:int = level_library.level_numbers[0] if not level_library.level_numbers.is_empty() else LEVEL
+	if install_level(first):
+		LEVEL = first
+	rebuild_level()
+	pixel_font.show()
+	if is_instance_valid(menu):
+		menu.refresh_hiscore()
+		menu.show()
+	menu_active = true
+	await fade_to(0.0)
+	game_over_leaving = false
+	flow_busy = false
+
 func finish_hero_death() -> void:
 	if not flow_busy or not is_instance_valid(Player_link) or Player_link.state != Character_class.STATE_DIE:
 		return
@@ -979,6 +1041,9 @@ func finish_hero_death() -> void:
 	Stage_TILES.hide()
 	level_objects.hide()
 	level_objects.process_mode = Node.PROCESS_MODE_DISABLED
+	if LIVES <= 0:
+		await show_game_over()
+		return
 	var life_screen:PixelFont = PixelFont.new()
 	life_screen.name = "LivesIntermission"
 	life_screen.char_size = Vector2(10, 10)
@@ -991,11 +1056,24 @@ func finish_hero_death() -> void:
 	Game_Window.add_child(life_screen)
 	life_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	life_screen.set_text("STAGE %d\n%d LIFES LEFT" % [LEVEL, LIVES], Color.WHITE)
+	var score_footer:PixelFont = PixelFont.new()
+	score_footer.name = "ScoreFooter"
+	score_footer.char_size = Vector2(10, 10)
+	score_footer.spacing = 1
+	score_footer.vertical_alignment = 1
+	score_footer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	score_footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	score_footer.z_as_relative = false
+	score_footer.z_index = 4080
+	Game_Window.add_child(score_footer)
+	score_footer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	score_footer.set_text("SCORE %s\nHI-SCORE %s" % [score_text(SCORE), score_text(HI_SCORE)], Color.WHITE)
 	await fade_to(0.0)
 	# Placeholder for the future lives-screen melody; respects pause.
 	await get_tree().create_timer(2.0, false).timeout
 	await fade_to(1.0)
 	life_screen.queue_free()
+	score_footer.queue_free()
 	rebuild_level()
 	pixel_font.show()
 	await fade_to(0.0)

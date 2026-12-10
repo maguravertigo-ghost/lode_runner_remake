@@ -88,14 +88,20 @@ func process_death(delta:float) -> void:
 		G.GAME.call_deferred("finish_hero_death")
 
 # A ladder shot is allowed only within four pixels above floor level, with
-# real brick/concrete underneath; no digging sideways while hanging in air.
+# real brick/concrete or the top of a ladder underneath; no digging sideways
+# while hanging in the middle of a ladder.
 func ladder_shot_supported() -> bool:
 	if xi < 0 or xi >= G.Columns or yi < 0 or yi + 1 >= G.Rows:
 		return false
 	if y_offset < -4 or y_offset > 0:
 		return false
+	if G.GAME.trapped_bot_at(Vector2i(xi, yi + 1)):
+		return false
 	var below:int = G.GAME.GRID[yi + 1][xi]
-	return (below == G.Tile.BRICKS or below == G.Tile.SOLID) and not G.GAME.trapped_bot_at(Vector2i(xi, yi + 1))
+	if below == G.Tile.BRICKS or below == G.Tile.SOLID:
+		return true
+	# The top rung works exactly like a floor when standing above it.
+	return below == G.Tile.LADDER and current_cell != G.Tile.LADDER
 
 func try_start_shot(shoot_dir:int) -> bool:
 	var ladder_shot:bool = state == STATE_WALK_LADDER or (current_cell == G.Tile.LADDER and state == STATE_IDLE)
