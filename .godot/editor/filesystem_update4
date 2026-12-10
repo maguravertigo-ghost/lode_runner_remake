@@ -5,3 +5,6 @@ res://SCENES/object.tscn
 res://SCENES/player.tscn
 res://SCENES/bot.tscn
 res://SCRIPTS/GAMEPLAY/game.gd
+res://SCRIPTS/HUD/Controls_HUD.gd
+res://SCRIPTS/HUD/game_over.gd
+res://SCRIPTS/HUD/main_menu.gd
