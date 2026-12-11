@@ -405,6 +405,10 @@ func on_pause_exit() -> void:
 	if is_instance_valid(pause_menu):
 		pause_menu.hide()
 	gameplay_active = false
+	# Leaving early still counts the run: the same bonus a level clear
+	# would award, so a beaten record shows up in the menu at once.
+	if is_instance_valid(Player_link):
+		add_score((Player_link.GOLD_collected + BOT_TOTAL) * 100)
 	await fade_to(1.0)
 	music.stop_observe()
 	set_game_layers_visible(false)
@@ -1035,6 +1039,9 @@ func on_select_level_start() -> void:
 		return
 	select_leaving = true
 	music.play_jingle(Music_class.Track.INTERMISSION)
+	# The stage text stays on screen while the jingle plays; only when it
+	# ends does the transition to the room begin.
+	await music.wait_jingle_end(1.2)
 	await fade_to(1.0)
 	if is_instance_valid(select_screen):
 		select_screen.queue_free()
@@ -1044,8 +1051,6 @@ func on_select_level_start() -> void:
 	set_game_layers_visible(true)
 	if is_instance_valid(Player_link):
 		CAM_link.start_position()
-	# The intro jingle finishes before the room appears.
-	await music.wait_jingle_end(0.0)
 	await fade_to(0.0)
 	select_leaving = false
 	flow_busy = false

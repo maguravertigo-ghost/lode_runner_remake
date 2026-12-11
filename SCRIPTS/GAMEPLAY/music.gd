@@ -10,7 +10,9 @@ extends Node
 enum Track { MENU, INTERMISSION, OBSERVE, LOST_LIFE, ALL_GOLD_GET, GAME_OVER, LEVEL_CLEAR }
 
 const DIR:String = "res://ASSETS/SOUND/MELODY"
+const SFX_DIR:String = "res://ASSETS/SOUND/SFX"
 const EXTENSIONS:Array[String] = [".ogg", ".wav", ".mp3"]
+const SFX_NAMES:Array[String] = ["step_A", "step_B", "ladder_A", "ladder_B"]
 # The menu theme is not looped by the stream: it plays, rests, restarts.
 const MENU_GAP_SECONDS:float = 1.0
 # Silence between LOST_LIFE and the level intro melody.
@@ -24,6 +26,10 @@ signal jingle_finished(track:int)
 var jingle_player:AudioStreamPlayer
 var bg_player:AudioStreamPlayer
 var streams:Dictionary = {}
+var sfx_streams:Dictionary = {}
+# Small pool so alternating step sounds never cut each other off.
+var sfx_players:Array[AudioStreamPlayer] = []
+var sfx_cursor:int = 0
 var current_jingle:int = -1
 var menu_repeat:bool = false
 var bg_fade:Tween = null
@@ -41,6 +47,15 @@ func _ready() -> void:
 		var stream:AudioStream = _load_stream(track)
 		if stream != null:
 			streams[track] = stream
+	for sound_name:String in SFX_NAMES:
+		var sfx:AudioStream = _load_sfx(sound_name)
+		if sfx != null:
+			sfx_streams[sound_name] = sfx
+	for index:int in 2:
+		var player:AudioStreamPlayer = AudioStreamPlayer.new()
+		player.name = "Sfx%d" % index
+		add_child(player)
+		sfx_players.append(player)
 
 func _track_name(track:int) -> String:
 	match track:
@@ -81,6 +96,25 @@ func _set_loop(stream:AudioStream) -> void:
 
 func has_track(track:int) -> bool:
 	return streams.has(track)
+
+func _load_sfx(sound_name:String) -> AudioStream:
+	for extension:String in EXTENSIONS:
+		var path:String = SFX_DIR + "/" + sound_name + extension
+		if not ResourceLoader.exists(path):
+			continue
+		var stream:AudioStream = load(path)
+		if stream != null:
+			return stream
+	return null
+
+# One-shot sound effect by file name (step_A, step_B, ladder_A, ladder_B).
+func play_sfx(sound_name:String) -> void:
+	if not sfx_streams.has(sound_name) or sfx_players.is_empty():
+		return
+	var player:AudioStreamPlayer = sfx_players[sfx_cursor]
+	sfx_cursor = (sfx_cursor + 1) % sfx_players.size()
+	player.stream = sfx_streams[sound_name]
+	player.play()
 
 # Menu theme: one-shot with a rest, then again from the beginning.
 func play_menu() -> void:

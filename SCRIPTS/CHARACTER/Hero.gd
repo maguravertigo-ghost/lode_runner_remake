@@ -22,6 +22,7 @@ var death_transition_started:bool = false
 func _ready() -> void:
 	playable = true
 	ANIM.Body_link = Body
+	ANIM.footstep_sfx = true
 	
 	ANIM.ADD_Anim_Layer(_idle, 0, 1, 2.0)	  # 8 кадров/сек
 	ANIM.ADD_Anim_Layer(_walk_floor, 0, 3, 18.0)

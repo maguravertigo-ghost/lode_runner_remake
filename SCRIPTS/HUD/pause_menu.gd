@@ -43,6 +43,8 @@ func _ready() -> void:
 		block.add_child(item)
 		items.append(item)
 	_refresh()
+	# The pause menu belongs to the game room only: hidden until opened.
+	hide()
 
 func open() -> void:
 	selection = 0
@@ -56,6 +58,10 @@ func _refresh() -> void:
 
 func _process(delta:float) -> void:
 	if not visible:
+		return
+	if not get_tree().paused:
+		# Never linger over an unpaused game or the menus behind it.
+		hide()
 		return
 	if input_lock > 0.0:
 		input_lock -= delta
