@@ -39,6 +39,7 @@ var footstep_sfx:bool = false
 const FOOTSTEP_SURFACES:Dictionary = {
 	&"walk_floor": "step",
 	&"walk_ladder": "ladder",
+	&"walk_tube": "tube_walk",
 }
 
 var anim_time:float = 0.0   # накопленное время в секундах

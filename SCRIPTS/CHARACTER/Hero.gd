@@ -128,6 +128,8 @@ func try_start_shot(shoot_dir:int) -> bool:
 	if not G.GAME.Make_Hole_in_the_floor(Vector2i(next_xi, low_yi)):
 		return false
 
+	# The floor shot outranks everything else on the sfx channel.
+	G.GAME.music.play_sfx("floor_shoot", 2)
 	shot_cell = Vector2i(next_xi, low_yi)
 	face_dir = shoot_dir
 	Body.scale.x = -face_dir

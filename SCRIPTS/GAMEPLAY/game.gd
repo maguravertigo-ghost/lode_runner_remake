@@ -59,7 +59,7 @@ var game_over_leaving:bool = false
 var select_screen:StageSelectScreen_class = null
 var select_leaving:bool = false
 
-# Music streams (ASSETS/MUSIC) and the pause menu (PAUSE / EXIT).
+# Music streams (ASSETS/SOUND/MELODY) and the pause menu (PAUSE / EXIT).
 var music:Music_class = null
 var pause_menu:PauseMenu_class = null
 var pause_leaving:bool = false
@@ -788,6 +788,7 @@ func GOLD_get(param_Character:Character_class, param_Index_vec:Vector2i) -> void
 	if param_Character.playable:
 		var hero:Hero_class = param_Character as Hero_class
 		hero.GOLD_collected += 1
+		G.GAME.music.play_sfx("get_gold")
 		if hero.GOLD_collected == GOLD_TOTAL:
 			Operate_with_WIN_LADDER()
 		update_hud(LIVES, hero.GOLD_collected, GOLD_TOTAL, BOT_TOTAL)
@@ -975,7 +976,8 @@ func finish_level_exit() -> void:
 	if level_completed:
 		return
 	level_completed = true
-	music.play_jingle(Music_class.Track.LEVEL_CLEAR)
+	# No melody yet: the room theme fades out with the screen darkening.
+	# The victory melody is keyed to the screen events in start_intermission.
 	music.fade_out_observe()
 	level_exit_reached.emit(LEVEL)
 	if is_inside_tree() and not flow_busy:
@@ -1136,7 +1138,10 @@ func start_intermission() -> void:
 	CAM_link.add_child(intermission)
 	intermission.begin(layer, gold_count, bot_count)
 	intermission.finished.connect(finish_intermission)
+	# The victory melody starts exactly as the screen leaves the darkening
+	# and the tally screen is fully visible - not a moment earlier.
 	await fade_to(0.0)
+	music.play_jingle(Music_class.Track.LEVEL_CLEAR)
 
 func finish_intermission() -> void:
 	await fade_to(1.0)

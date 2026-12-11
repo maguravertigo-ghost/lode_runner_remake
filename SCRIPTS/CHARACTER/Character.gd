@@ -125,6 +125,15 @@ func is_solid_cell(cell_xi: int, cell_yi: int) -> bool:
 # Управление состояниями и анимациями
 # ------------------------------------------------
 func enter_state(new_state: int) -> void:
+	# Sound follows the feet: a whoosh the moment the hero leaves the
+	# floor, cut the moment he lands - with a planted step A on the floor.
+	if playable and ANIM.Body_link != null:
+		if new_state == STATE_FALLING and state != STATE_FALLING:
+			G.GAME.music.play_sfx("falling_down")
+		elif state == STATE_FALLING and new_state != STATE_FALLING:
+			G.GAME.music.stop_sfx("falling_down")
+			if new_state == STATE_IDLE or new_state == STATE_WALK_FLOOR:
+				G.GAME.music.play_sfx("step_A")
 	state = new_state
 	if ANIM.Body_link != null:
 		match state:

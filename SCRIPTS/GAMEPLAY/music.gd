@@ -12,7 +12,11 @@ enum Track { MENU, INTERMISSION, OBSERVE, LOST_LIFE, ALL_GOLD_GET, GAME_OVER, LE
 const DIR:String = "res://ASSETS/SOUND/MELODY"
 const SFX_DIR:String = "res://ASSETS/SOUND/SFX"
 const EXTENSIONS:Array[String] = [".ogg", ".wav", ".mp3"]
-const SFX_NAMES:Array[String] = ["step_A", "step_B", "ladder_A", "ladder_B"]
+const SFX_NAMES:Array[String] = [
+	"step_A", "step_B", "ladder_A", "ladder_B",
+	"tube_walk_A", "tube_walk_B",
+	"get_gold", "floor_shoot", "falling_down",
+]
 # The menu theme is not looped by the stream: it plays, rests, restarts.
 const MENU_GAP_SECONDS:float = 1.0
 # Silence between LOST_LIFE and the level intro melody.
@@ -51,7 +55,7 @@ func _ready() -> void:
 		var sfx:AudioStream = _load_sfx(sound_name)
 		if sfx != null:
 			sfx_streams[sound_name] = sfx
-	for index:int in 2:
+	for index:int in 3:
 		var player:AudioStreamPlayer = AudioStreamPlayer.new()
 		player.name = "Sfx%d" % index
 		add_child(player)
@@ -107,12 +111,32 @@ func _load_sfx(sound_name:String) -> AudioStream:
 			return stream
 	return null
 
-# One-shot sound effect by file name (step_A, step_B, ladder_A, ladder_B).
-func play_sfx(sound_name:String) -> void:
+# Cut a sounding effect (the fall whoosh stops the moment the feet land).
+func stop_sfx(sound_name:String) -> void:
+	if not sfx_streams.has(sound_name):
+		return
+	for player:AudioStreamPlayer in sfx_players:
+		if player.playing and player.stream == sfx_streams[sound_name]:
+			player.stop()
+
+# One-shot sound effect by file name. Priority settles clashes: the floor
+# shot (2) outranks a gold pickup (1) and drops it while sounding; equal
+# sounds share the pool and the oldest voice yields when the pool is full.
+func play_sfx(sound_name:String, priority:int = 1) -> void:
 	if not sfx_streams.has(sound_name) or sfx_players.is_empty():
 		return
-	var player:AudioStreamPlayer = sfx_players[sfx_cursor]
+	for candidate:AudioStreamPlayer in sfx_players:
+		if candidate.playing and int(candidate.get_meta("sfx_priority", 0)) > priority:
+			return
+	var player:AudioStreamPlayer = null
+	for candidate:AudioStreamPlayer in sfx_players:
+		if not candidate.playing:
+			player = candidate
+			break
+	if player == null:
+		player = sfx_players[sfx_cursor]
 	sfx_cursor = (sfx_cursor + 1) % sfx_players.size()
+	player.set_meta("sfx_priority", priority)
 	player.stream = sfx_streams[sound_name]
 	player.play()
 

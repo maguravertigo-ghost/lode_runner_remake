@@ -4,7 +4,8 @@ extends Node2D
 
 signal finished
 
-const MUSIC = preload("res://ASSETS/MUSIC/intermission.wav")
+# The victory melody is played by the game's music engine, keyed to the
+# screen events around this tally; no local soundtrack here.
 var hero_sprite:AnimatedSprite2D
 var gold_sprite:AnimatedSprite2D
 var bot_sprite:AnimatedSprite2D
@@ -18,7 +19,6 @@ var tally_done:bool = false
 var climbed:bool = false
 var celebration_time:float = 0.0
 var top_y:float
-var music:AudioStreamPlayer
 var placeholder_cells:Dictionary = {}
 
 func begin(layer:TileMapLayer, gold_count:int, bot_count:int) -> void:
@@ -74,12 +74,6 @@ func begin(layer:TileMapLayer, gold_count:int, bot_count:int) -> void:
 		rows.append(label)
 	totals = [gold_count * 100, bot_count * 100, (gold_count + bot_count) * 100]
 	show_row(0)
-	music = AudioStreamPlayer.new()
-	music.stream = MUSIC
-	music.volume_db = -12.0
-	add_child(music)
-	music.finished.connect(music.play)
-	music.play()
 
 func restore_placeholders(layer:TileMapLayer) -> void:
 	for cell:Vector2i in placeholder_cells:
@@ -150,5 +144,4 @@ func _process(delta:float) -> void:
 		celebration_time += delta
 		if celebration_time >= 5.0:
 			set_process(false)
-			music.stop()
 			finished.emit()
