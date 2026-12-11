@@ -5,3 +5,8 @@ res://SCRIPTS/GAMEPLAY/game.gd
 res://SCENES/main.tscn
 res://SCENES/object.tscn
 res://SCENES/bot.tscn
+res://SCRIPTS/CHARACTER/Animation.gd
+res://SCRIPTS/CHARACTER/Hero.gd
+res://SCRIPTS/GAMEPLAY/music.gd
+res://SCRIPTS/HUD/Controls_HUD.gd
+res://SCRIPTS/HUD/pause_menu.gd
