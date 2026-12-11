@@ -1,0 +1,7 @@
+res://SCENES/player.tscn
+res://ASSETS/SHADERS/contour.gdshader
+res://ASSETS/Tilesets/main.tres
+res://SCRIPTS/GAMEPLAY/game.gd
+res://SCENES/main.tscn
+res://SCENES/object.tscn
+res://SCENES/bot.tscn
