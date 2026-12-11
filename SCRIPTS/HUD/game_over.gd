@@ -13,6 +13,9 @@ var hiscore:int = 0
 var beaten:bool = false
 var time:float = 0.0
 var accepted:bool = false
+# PRESS START appears (and START is accepted) only after the GAME_OVER
+# melody has played out.
+var prompt_ready:bool = false
 
 var hiscore_label:PixelFont
 var score_label:PixelFont
@@ -66,6 +69,13 @@ func _ready() -> void:
 	press_label.offset_bottom = 5.0
 
 	_refresh()
+	press_label.hide()
+
+# Unlocks the blinking PRESS START prompt and the START key.
+func reveal_prompt() -> void:
+	prompt_ready = true
+	time = 0.0
+	press_label.show()
 
 func _make_font() -> PixelFont:
 	var font:PixelFont = PixelFont.new()
@@ -89,6 +99,8 @@ func _process(delta:float) -> void:
 	if beaten:
 		hiscore_label.set_text("HI-SCORE " + Game_class.score_text(hiscore), Color.from_hsv(fmod(time * 0.8, 1.0), 0.85, 1.0))
 	# PRESS START blinks slowly: black, white, brown.
+	if not prompt_ready:
+		return
 	var blink_index:int = int(time / BLINK_SECONDS) % BLINK_COLORS.size()
 	press_label.set_text("PRESS START", BLINK_COLORS[blink_index])
 

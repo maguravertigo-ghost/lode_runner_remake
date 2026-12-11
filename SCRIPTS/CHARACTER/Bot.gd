@@ -10,6 +10,9 @@ var gold_blink_visible:bool = false
 
 var is_empty_cell:bool = false
 var waiting_for_bot:bool = false
+# The bot (or reservation) this bot is parked on; the deadlock resolver
+# walks these links to find wait circles.
+var waiting_on:Bot_class = null
 # A selected grid step stays active until the bot reaches its cell center.
 var ai_target_cell:Vector2i = Vector2i(-1, -1)
 var ai_direction:Vector2i = Vector2i.ZERO
@@ -225,6 +228,14 @@ func blocking_bot(direction:Vector2) -> Bot_class:
 		var now:Vector2 = position - other.position
 		var next:Vector2 = next_position - other.position
 		var overlap_now:float = maxf(0.0, G.BOT_COLLISION_SIZE - absf(now.x)) * maxf(0.0, G.BOT_COLLISION_SIZE - absf(now.y))
+		# A glued pair must separate: the lower-priority bot may not follow
+		# the winner step for step, or the two stay overlapped forever.
+		if overlap_now > 0.0 and state != STATE_FALLING and other.state != STATE_FALLING and chase_priority(other) > 0:
+			var relative:Vector2 = next_position - (other.position + other.intended_motion())
+			var overlap_relative:float = maxf(0.0, G.BOT_COLLISION_SIZE - absf(relative.x)) * maxf(0.0, G.BOT_COLLISION_SIZE - absf(relative.y))
+			if overlap_relative >= overlap_now:
+				return other
+			continue
 		var overlap_next:float = maxf(0.0, G.BOT_COLLISION_SIZE - absf(next.x)) * maxf(0.0, G.BOT_COLLISION_SIZE - absf(next.y))
 		# Only permit an already-overlapping pair to move apart. Never begin
 		# an overlap, including perpendicular movement at a ladder entrance.
@@ -301,6 +312,53 @@ func wait_for_priority_faller() -> bool:
 		return false
 	# Stay aside until the falling body has passed our height or column.
 	return priority_faller.position.y < position.y + G.Box_W and absf(priority_faller.position.x - position.x) < G.Box_W * 2
+
+# Priority for the deadlock resolver: the bot closer to the hero goes
+# first; equal distances keep the stable spawn order. Negative means
+# `self` outranks `other`.
+func chase_priority(other:Bot_class) -> int:
+	var mine:int = G.GAME.bot_pathfinder.distance_at(Vector2i(xi, yi))
+	var theirs:int = G.GAME.bot_pathfinder.distance_at(Vector2i(other.xi, other.yi))
+	if mine != theirs:
+		if mine < 0:
+			return 1
+		if theirs < 0:
+			return -1
+		return -1 if mine < theirs else 1
+	return -1 if G.GAME.BOTS_ARR.find(self) <= G.GAME.BOTS_ARR.find(other) else 1
+
+# Deadlock yield: the lower-priority bot drops its reservations and looks
+# for another way back onto the chase path - a side step away from the
+# winner first, then the usual detour.
+func yield_to(winner:Bot_class) -> void:
+	G.GAME.clear_bot_step(self)
+	queue_wait_time = 0.0
+	detour_cells.clear()
+	waiting_on = null
+	waiting_for_bot = false
+	if x_offset != 0 or y_offset != 0:
+		return
+	var cell:Vector2i = Vector2i(xi, yi)
+	var away:int = 0
+	if is_instance_valid(winner):
+		away = signi(xi - winner.xi)
+	var directions:Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT]
+	if away > 0:
+		directions = [Vector2i.RIGHT, Vector2i.LEFT]
+	for direction:Vector2i in directions:
+		var target:Vector2i = cell + direction
+		if not G.GAME.bot_pathfinder.can_step(G.GAME, cell, target):
+			continue
+		# Do not enter a wall, PIT, another bot, or a reserved destination.
+		var tile:int = G.GAME.GRID[target.y][target.x]
+		if tile == G.Tile.BRICKS or tile == G.Tile.SOLID or tile == G.Tile.PIT or bot_blocks_cell(target):
+			continue
+		if not G.GAME.request_bot_step(self, target):
+			continue
+		ai_target_cell = target
+		ai_direction = direction
+		return
+	try_detour()
 
 # Predict the displacement made by the existing movement step.
 func intended_motion() -> Vector2:
@@ -551,6 +609,7 @@ func process_bot(delta: float) -> void:
 		G.GAME.clear_bot_step(self)
 		detour_cells.clear()
 		queue_wait_time = 0.0
+		waiting_on = null
 		ai_target_cell = Vector2i(-1, -1)
 		ai_direction = Vector2i.ZERO
 		#prints("state == STATE_DIE ~ ", ANIM.anim_speed)
@@ -592,17 +651,22 @@ func process_bot(delta: float) -> void:
 			if not waiting_for_bot:
 				ANIM.pause()
 			waiting_for_bot = true
+			waiting_on = priority_faller
 			return
 		# Complete the original cell alignment after the column is clear.
 		if y_offset != 0:
 			var align_step:int = -signi(y_offset) * mini(absi(y_offset), move_speed)
-			if blocking_bot(Vector2(0, align_step)) == null:
+			var align_blocker:Bot_class = blocking_bot(Vector2(0, align_step))
+			if align_blocker == null:
+				waiting_on = null
 				if movement_delay > 0:
 					movement_delay -= 1
 				else:
 					movement_delay = 1
-					y_offset += align_step
-					position.y = y + y_offset
+				y_offset += align_step
+				position.y = y + y_offset
+			else:
+				waiting_on = align_blocker
 			ANIM.pause()
 			return
 	update_ai_direction()
@@ -610,6 +674,7 @@ func process_bot(delta: float) -> void:
 		if not waiting_for_bot:
 			ANIM.pause()
 		waiting_for_bot = true
+		waiting_on = priority_faller
 		return
 	x_dir = ai_direction.x
 	y_dir = ai_direction.y
@@ -655,8 +720,10 @@ func process_bot(delta: float) -> void:
 			if not waiting_for_bot:
 				ANIM.pause()
 			waiting_for_bot = true
+			waiting_on = blocker
 			return
 	if waiting_for_bot:
 		waiting_for_bot = false
 		ANIM.resume()
+	waiting_on = null
 	move(delta)

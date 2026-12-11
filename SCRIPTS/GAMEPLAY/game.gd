@@ -59,6 +59,11 @@ var game_over_leaving:bool = false
 var select_screen:StageSelectScreen_class = null
 var select_leaving:bool = false
 
+# Music streams (ASSETS/MUSIC) and the pause menu (PAUSE / EXIT).
+var music:Music_class = null
+var pause_menu:PauseMenu_class = null
+var pause_leaving:bool = false
+
 var GRID:Array[PackedInt32Array] = []
 # Immutable navigation terrain: dug holes and trapped bots must not change it.
 var PATH_GRID:Array[PackedInt32Array] = []
@@ -174,6 +179,17 @@ func _ready() -> void:
 	menu.start_requested.connect(start_game_from_menu)
 	menu_active = true
 	set_game_layers_visible(false)
+	music = Music_class.new()
+	music.name = "Music"
+	add_child(music)
+	music.jingle_finished.connect(_on_music_jingle_finished)
+	pause_menu = PauseMenu_class.new()
+	pause_menu.name = "PauseMenu"
+	Game_Window.add_child(pause_menu)
+	pause_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pause_menu.resume_requested.connect(on_pause_resume)
+	pause_menu.exit_requested.connect(on_pause_exit)
+	music.play_menu()
 
 func _process(delta: float) -> void:
 	if not gameplay_active:
@@ -183,6 +199,7 @@ func _process(delta: float) -> void:
 	update_bonus_item()
 	update_exit_ladder(delta)
 	update_bot_path_pool(delta)
+	resolve_bot_deadlocks()
 	# A bot arriving while a brick is dissolving cancels the dig.
 	for cell:Vector2i in dissolving_holes.keys():
 		var hole:Object_class = dissolving_holes[cell]
@@ -231,6 +248,8 @@ func begin_hero_death() -> void:
 		return
 	flow_busy = true
 	gameplay_active = false
+	music.stop_observe()
+	music.play_jingle(Music_class.Track.LOST_LIFE)
 	LIVES = maxi(LIVES - 1, 0)
 	update_hud(LIVES, Player_link.GOLD_collected, GOLD_TOTAL, BOT_TOTAL)
 	Player_link.begin_death()
@@ -280,6 +299,7 @@ func falling_priority_blocks_step(bot:Bot_class, target:Vector2i) -> bool:
 			continue
 		var current:Vector2i = cell_from_position(faller.position)
 		if target == current:
+			bot.waiting_on = faller
 			return true
 		if target != current + Vector2i.DOWN or target.y >= G.Rows:
 			continue
@@ -293,6 +313,7 @@ func falling_priority_blocks_step(bot:Bot_class, target:Vector2i) -> bool:
 				occupied = true
 				break
 		if not occupied:
+			bot.waiting_on = faller
 			return true
 	return false
 
@@ -305,8 +326,10 @@ func request_bot_step(bot:Bot_class, target:Vector2i) -> bool:
 		bot_step_requests[bot] = target
 	var queue:Array = bot_step_queues[target]
 	if queue.is_empty() or queue[0] != bot:
+		bot.waiting_on = queue[0] if not queue.is_empty() else null
 		return false
 	if bot_step_claims.has(target) and bot_step_claims[target] != bot:
+		bot.waiting_on = bot_step_claims[target]
 		return false
 	if falling_priority_blocks_step(bot, target):
 		return false
@@ -315,9 +338,90 @@ func request_bot_step(bot:Bot_class, target:Vector2i) -> bool:
 		if not is_instance_valid(other) or other == bot or other.state == Character_class.STATE_DIE or other.state == Character_class.STATE_RESPAWN:
 			continue
 		if absf(other.position.x - target_center.x) < G.BOT_COLLISION_SIZE and absf(other.position.y - target_center.y) < G.BOT_COLLISION_SIZE:
+			bot.waiting_on = other
 			return false
 	bot_step_claims[target] = bot
+	bot.waiting_on = null
 	return true
+
+# True while a bot is parked on another bot (or on its reservation).
+func bot_waiting(bot:Bot_class) -> bool:
+	if not is_instance_valid(bot) or not is_instance_valid(bot.waiting_on):
+		return false
+	if bot.waiting_on == bot:
+		bot.waiting_on = null
+		return false
+	return true
+
+# Simple wait-for-graph resolver: when bots wait on each other in a circle,
+# the one closest to the hero keeps its route and the others yield - drop
+# their reservations and step aside / detour back onto the chase path.
+func resolve_bot_deadlocks() -> void:
+	var visited:Dictionary = {}
+	for bot:Bot_class in BOTS_ARR:
+		if visited.has(bot) or not is_instance_valid(bot) or not bot_waiting(bot):
+			continue
+		var chain:Array[Bot_class] = []
+		var seen:Dictionary = {}
+		var cursor:Bot_class = bot
+		while is_instance_valid(cursor) and bot_waiting(cursor) and not seen.has(cursor):
+			seen[cursor] = chain.size()
+			chain.append(cursor)
+			cursor = cursor.waiting_on
+		for done:Bot_class in chain:
+			visited[done] = true
+		if not is_instance_valid(cursor) or not seen.has(cursor):
+			continue
+		var start:int = int(seen[cursor])
+		if chain.size() - start < 2:
+			continue
+		var winner:Bot_class = chain[start]
+		for index:int in range(start, chain.size()):
+			if chain[index].chase_priority(winner) < 0:
+				winner = chain[index]
+		for index:int in range(start, chain.size()):
+			if chain[index] != winner:
+				chain[index].yield_to(winner)
+
+# The pause key opens the pause menu (PAUSE / EXIT); START applies the
+# focused item. EXIT returns to the main menu.
+func open_pause_menu() -> void:
+	if menu_active or flow_busy or get_tree().paused:
+		return
+	get_tree().paused = true
+	if is_instance_valid(pause_menu):
+		pause_menu.open()
+
+func on_pause_resume() -> void:
+	get_tree().paused = false
+	if is_instance_valid(pause_menu):
+		pause_menu.hide()
+
+func on_pause_exit() -> void:
+	if menu_active or pause_leaving:
+		return
+	pause_leaving = true
+	get_tree().paused = false
+	if is_instance_valid(pause_menu):
+		pause_menu.hide()
+	gameplay_active = false
+	await fade_to(1.0)
+	music.stop_observe()
+	set_game_layers_visible(false)
+	if is_instance_valid(menu):
+		menu.refresh_hiscore()
+		menu.show()
+	menu_active = true
+	music.play_menu()
+	await fade_to(0.0)
+	pause_leaving = false
+	flow_busy = false
+
+# ALL_GOLD_GET holds the room theme; it restarts from the beginning when
+# the jingle is over and the game is still running.
+func _on_music_jingle_finished(track:int) -> void:
+	if track == Music_class.Track.ALL_GOLD_GET and gameplay_active and not level_completed:
+		music.play_observe()
 
 func occupied_bot_cells(except:Bot_class) -> Dictionary:
 	var occupied:Dictionary = {}
@@ -792,6 +896,10 @@ func Operate_with_WIN_LADDER() -> void:
 	)
 	spawn_bonus_item()
 	victory_music_requested.emit()
+	# ALL_GOLD_GET takes over; the room theme restarts from the beginning
+	# when the jingle ends.
+	music.stop_observe()
+	music.play_jingle(Music_class.Track.ALL_GOLD_GET)
 	exit_reveal_index = 0
 	exit_reveal_timer = 0.0
 	exit_revealing = true
@@ -863,6 +971,8 @@ func finish_level_exit() -> void:
 	if level_completed:
 		return
 	level_completed = true
+	music.play_jingle(Music_class.Track.LEVEL_CLEAR)
+	music.fade_out_observe()
 	level_exit_reached.emit(LEVEL)
 	if is_inside_tree() and not flow_busy:
 		call_deferred("start_intermission")
@@ -888,6 +998,7 @@ func start_game_from_menu() -> void:
 	hiscore_beaten = false
 	LIVES = START_LIVES
 	update_hud(LIVES, 0, GOLD_TOTAL, BOT_TOTAL)
+	music.stop_menu()
 	await fade_to(1.0)
 	start_level_select()
 
@@ -923,6 +1034,7 @@ func on_select_level_start() -> void:
 	if select_leaving:
 		return
 	select_leaving = true
+	music.play_jingle(Music_class.Track.INTERMISSION)
 	await fade_to(1.0)
 	if is_instance_valid(select_screen):
 		select_screen.queue_free()
@@ -932,6 +1044,8 @@ func on_select_level_start() -> void:
 	set_game_layers_visible(true)
 	if is_instance_valid(Player_link):
 		CAM_link.start_position()
+	# The intro jingle finishes before the room appears.
+	await music.wait_jingle_end(0.0)
 	await fade_to(0.0)
 	select_leaving = false
 	flow_busy = false
@@ -960,7 +1074,8 @@ func show_stage_start() -> void:
 	Game_Window.add_child(score_footer)
 	score_footer.set_text(score_footer_text(), Color.WHITE)
 	await fade_to(0.0)
-	await get_tree().create_timer(1.8, false).timeout
+	music.play_jingle(Music_class.Track.INTERMISSION)
+	await music.wait_jingle_end(1.8)
 	await fade_to(1.0)
 	stage_text.queue_free()
 	score_footer.queue_free()
@@ -972,6 +1087,7 @@ func show_stage_start() -> void:
 func start_camera_intro() -> void:
 	if not is_instance_valid(Player_link):
 		return
+	music.play_observe()
 	gameplay_active = false
 	Player_link.face_dir = 1
 	Player_link.Body.scale.x = -1
@@ -1093,6 +1209,7 @@ func rebuild_level() -> void:
 
 func show_game_over() -> void:
 	set_game_layers_visible(false)
+	music.play_jingle(Music_class.Track.GAME_OVER)
 	game_over_screen = GameOverScreen_class.new()
 	game_over_screen.name = "GameOver"
 	Game_Window.add_child(game_over_screen)
@@ -1100,6 +1217,11 @@ func show_game_over() -> void:
 	game_over_screen.setup(SCORE, HI_SCORE, hiscore_beaten)
 	game_over_screen.start_pressed.connect(on_game_over_start)
 	await fade_to(0.0)
+	# GAME_OVER cannot be interrupted: PRESS START appears, and START is
+	# accepted, only after the melody has played out.
+	await music.wait_jingle_end(0.0)
+	if is_instance_valid(game_over_screen):
+		game_over_screen.reveal_prompt()
 
 # START on the game-over screen: 1.5s hold, fade, then the main menu with
 # a freshly installed level 1 behind it.
@@ -1121,6 +1243,7 @@ func on_game_over_start() -> void:
 		menu.refresh_hiscore()
 		menu.show()
 	menu_active = true
+	music.play_menu()
 	await fade_to(0.0)
 	game_over_leaving = false
 	flow_busy = false
@@ -1152,8 +1275,12 @@ func finish_hero_death() -> void:
 	Game_Window.add_child(score_footer)
 	score_footer.set_text(score_footer_text(), Color.WHITE)
 	await fade_to(0.0)
-	# Placeholder for the future lives-screen melody; respects pause.
-	await get_tree().create_timer(2.0, false).timeout
+	# LOST_LIFE (from the death) -> silence -> level intro melody. The
+	# screen waits for the jingle; 2s stands in while there is no audio.
+	await music.wait_jingle_end(0.0)
+	await music.silence_gap()
+	music.play_jingle(Music_class.Track.INTERMISSION)
+	await music.wait_jingle_end(2.0)
 	await fade_to(1.0)
 	life_screen.queue_free()
 	score_footer.queue_free()

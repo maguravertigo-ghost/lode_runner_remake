@@ -164,6 +164,19 @@ func process_shot(delta:float) -> void:
 	position.y = y + y_offset
 	G.CAM.update_position()
 
+	# The shift to the center still picks up any gold the body overlaps,
+	# even though no cell border is crossed. If a pickup sound would clash
+	# with the shot sound, the shot wins.
+	G.GAME.GOLD_get(self, Vector2i(xi, yi))
+	if x_offset > 0:
+		G.GAME.GOLD_get(self, Vector2i(xi + 1, yi))
+	elif x_offset < 0:
+		G.GAME.GOLD_get(self, Vector2i(xi - 1, yi))
+	if y_offset > 0:
+		G.GAME.GOLD_get(self, Vector2i(xi, yi + 1))
+	elif y_offset < 0:
+		G.GAME.GOLD_get(self, Vector2i(xi, yi - 1))
+
 	if x_offset == 0 and y_offset == 0 and after_shot_delay == 0 and ANIM.anim_speed == 0 and not G.GAME.dissolving_holes.has(shot_cell):
 		enter_state(TEMP_STATE)
 		ANIM.pause()

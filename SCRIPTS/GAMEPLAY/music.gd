@@ -1,0 +1,162 @@
+## Music streams and transitions. The seven melodies live in
+## ASSETS/SOUND/MELODY/:
+##   Main_menu.ogg, Intermission.ogg, Observe.ogg, Lost_life.ogg,
+##   All_Gold_get.ogg, Game_over.ogg, Level_clear.ogg
+## Missing files are skipped silently so the game keeps working before the
+## audio lands. OBSERVE is the only looping track; jingles play once.
+class_name Music_class
+extends Node
+
+enum Track { MENU, INTERMISSION, OBSERVE, LOST_LIFE, ALL_GOLD_GET, GAME_OVER, LEVEL_CLEAR }
+
+const DIR:String = "res://ASSETS/SOUND/MELODY"
+const EXTENSIONS:Array[String] = [".ogg", ".wav", ".mp3"]
+# The menu theme is not looped by the stream: it plays, rests, restarts.
+const MENU_GAP_SECONDS:float = 1.0
+# Silence between LOST_LIFE and the level intro melody.
+const GAP_SECONDS:float = 0.6
+const FADE_SECONDS:float = 0.6
+const WAIT_POLL_SECONDS:float = 0.05
+const WAIT_CAP_SECONDS:float = 12.0
+
+signal jingle_finished(track:int)
+
+var jingle_player:AudioStreamPlayer
+var bg_player:AudioStreamPlayer
+var streams:Dictionary = {}
+var current_jingle:int = -1
+var menu_repeat:bool = false
+var bg_fade:Tween = null
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	jingle_player = AudioStreamPlayer.new()
+	jingle_player.name = "Jingle"
+	add_child(jingle_player)
+	jingle_player.finished.connect(_on_jingle_finished)
+	bg_player = AudioStreamPlayer.new()
+	bg_player.name = "Background"
+	add_child(bg_player)
+	for track:int in Track.values():
+		var stream:AudioStream = _load_stream(track)
+		if stream != null:
+			streams[track] = stream
+
+func _track_name(track:int) -> String:
+	match track:
+		Track.MENU:
+			return "Main_menu"
+		Track.INTERMISSION:
+			return "Intermission"
+		Track.OBSERVE:
+			return "Observe"
+		Track.LOST_LIFE:
+			return "Lost_life"
+		Track.ALL_GOLD_GET:
+			return "All_Gold_get"
+		Track.GAME_OVER:
+			return "Game_over"
+		Track.LEVEL_CLEAR:
+			return "Level_clear"
+	return ""
+
+func _load_stream(track:int) -> AudioStream:
+	for extension:String in EXTENSIONS:
+		var path:String = DIR + "/" + _track_name(track) + extension
+		if not ResourceLoader.exists(path):
+			continue
+		var stream:AudioStream = load(path)
+		if stream == null:
+			continue
+		if track == Track.OBSERVE:
+			_set_loop(stream)
+		return stream
+	return null
+
+func _set_loop(stream:AudioStream) -> void:
+	if stream is AudioStreamWAV:
+		(stream as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+	elif "loop" in stream:
+		stream.set("loop", true)
+
+func has_track(track:int) -> bool:
+	return streams.has(track)
+
+# Menu theme: one-shot with a rest, then again from the beginning.
+func play_menu() -> void:
+	menu_repeat = true
+	_play_jingle(Track.MENU)
+
+func stop_menu() -> void:
+	menu_repeat = false
+	if current_jingle == Track.MENU:
+		jingle_player.stop()
+		current_jingle = -1
+
+func play_jingle(track:int) -> void:
+	menu_repeat = false
+	_play_jingle(track)
+
+func _play_jingle(track:int) -> void:
+	if not streams.has(track):
+		return
+	if bg_fade != null:
+		bg_fade.kill()
+		bg_fade = null
+	jingle_player.stream = streams[track]
+	jingle_player.play()
+	current_jingle = track
+
+func _on_jingle_finished() -> void:
+	var track:int = current_jingle
+	current_jingle = -1
+	if track == Track.MENU and menu_repeat:
+		await get_tree().create_timer(MENU_GAP_SECONDS, false).timeout
+		if menu_repeat and current_jingle == -1:
+			_play_jingle(Track.MENU)
+		return
+	jingle_finished.emit(track)
+
+func is_jingle_playing() -> bool:
+	return jingle_player.playing
+
+# Waits until the current jingle ends. With no audio playing (missing
+# files) falls back to `fallback` seconds so flows never hang.
+func wait_jingle_end(fallback:float) -> void:
+	if not jingle_player.playing:
+		if fallback > 0.0:
+			await get_tree().create_timer(fallback, false).timeout
+		return
+	var cap:SceneTreeTimer = get_tree().create_timer(WAIT_CAP_SECONDS, false)
+	while jingle_player.playing and cap.time_left > 0.0:
+		await get_tree().create_timer(WAIT_POLL_SECONDS, false).timeout
+
+func silence_gap() -> void:
+	await get_tree().create_timer(GAP_SECONDS, false).timeout
+
+# Room background: always starts from the beginning.
+func play_observe() -> void:
+	if bg_fade != null:
+		bg_fade.kill()
+		bg_fade = null
+	if not streams.has(Track.OBSERVE):
+		return
+	bg_player.volume_db = 0.0
+	bg_player.stream = streams[Track.OBSERVE]
+	bg_player.play()
+
+func stop_observe() -> void:
+	if bg_fade != null:
+		bg_fade.kill()
+		bg_fade = null
+	bg_player.stop()
+	bg_player.volume_db = 0.0
+
+# Used at LEVEL_CLEAR: the background sinks under the exit jingle.
+func fade_out_observe() -> void:
+	if not bg_player.playing or bg_fade != null:
+		return
+	bg_fade = create_tween()
+	bg_fade.tween_property(bg_player, "volume_db", -40.0, FADE_SECONDS)
+	bg_fade.tween_callback(bg_player.stop)
+	bg_fade.tween_callback(func() -> void: bg_player.volume_db = 0.0)
