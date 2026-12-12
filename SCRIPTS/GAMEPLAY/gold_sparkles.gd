@@ -9,10 +9,16 @@ extends Node2D
 const DOT:Texture2D = preload("res://ASSETS/EFFECTS/Golden_dot_B.png")
 const STAR:Texture2D = preload("res://ASSETS/EFFECTS/Tinkle_star.png")
 const RADIUS:float = 6.0
-# The hero's dust trail spreads twice as wide as a pile.
+# The hero's dust trail spreads twice as wide as a pile and sits behind
+# his movement direction.
 const TRAIL_RADIUS:float = 12.0
+const TRAIL_BACK:float = 8.0
 # Random spawn offset of the shake-off particles, in pixels.
 const SHAKE_SPREAD:float = 6.0
+# Star field for the level intro: small stars rise past the window.
+const STAR_SPEED_MIN:float = 45.0
+const STAR_SPEED_MAX:float = 120.0
+const STAR_MARGIN:float = 12.0
 const FRAME_SECONDS:float = 0.065
 const SHAKE_GRAVITY:float = 130.0
 const SHAKE_LIFT:float = 6.0
@@ -22,8 +28,13 @@ var sparks:Array[Dictionary] = []
 # themselves when their node disappears.
 var trail_ref:WeakRef = null
 var trail_timer:float = 0.0
+var trail_last_pos:Vector2 = Vector2.ZERO
 var shake_ref:WeakRef = null
 var shake_timer:float = 0.0
+# Star field mode (level intro): stars live in screen coordinates and
+# rise from below the window to above it.
+var starfield:bool = false
+var star_timer:float = 0.0
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -42,6 +53,8 @@ func register_source(source:Node2D) -> void:
 func set_player_trail(player:Node2D) -> void:
 	trail_ref = weakref(player) if is_instance_valid(player) else null
 	trail_timer = randf_range(0.1, 0.5)
+	if trail_ref != null:
+		trail_last_pos = player.global_position
 
 # Ballistic dust from the winner shake-off animation: thrown up-left
 # like anvil sparks while gravity pulls them down and they fade away.
@@ -55,6 +68,31 @@ func clear_sparks() -> void:
 	sparks.clear()
 	trail_ref = null
 	shake_ref = null
+	starfield = false
+	# The canvas keeps the last frame otherwise: redraw to erase.
+	queue_redraw()
+
+# Star field mode for the black intro screen: small stars rise from
+# below the window to above it, as if the view were flying down. Pre-seeds
+# the sky so the stars are already in flight when the fade reveals it.
+func set_starfield(active:bool) -> void:
+	if starfield == active:
+		return
+	starfield = active
+	if active:
+		star_timer = randf_range(0.1, 0.3)
+		var view:Vector2 = get_viewport_rect().size
+		for index:int in 14:
+			sparks.append(_make_star(randf_range(0.0, view.y)))
+	else:
+		for i:int in range(sparks.size() - 1, -1, -1):
+			if sparks[i].get("mode", 0) == 3:
+				sparks.remove_at(i)
+	queue_redraw()
+
+func _make_star(y:float) -> Dictionary:
+	var view:Vector2 = get_viewport_rect().size
+	return {"mode": 3, "pos": Vector2(randf_range(0.05, 0.95) * view.x, y), "speed": randf_range(STAR_SPEED_MIN, STAR_SPEED_MAX), "kind": 1, "age": 0.0}
 
 func _process(delta:float) -> void:
 	if not is_visible_in_tree():
@@ -85,16 +123,22 @@ func _process(delta:float) -> void:
 		if not is_instance_valid(player) or player.is_queued_for_deletion():
 			trail_ref = null
 		else:
+			var player_pos:Vector2 = player.global_position
+			var move:Vector2 = player_pos - trail_last_pos
+			trail_last_pos = player_pos
 			trail_timer -= delta
 			if trail_timer <= 0.0:
 				trail_timer = randf_range(0.18, 0.4)
 				# Same pair as on the piles, but frozen where it spawned
-				# and spread wide so the trail sits behind the hero, not
-				# on him.
+				# and behind the movement direction: the trail trails
+				# the hero even when he turns and runs the other way.
+				var center:Vector2 = player_pos
+				if move.length() > 0.05:
+					center -= move.normalized() * TRAIL_BACK
 				for kind:int in 2:
 					var angle:float = randf_range(0.0, TAU)
 					var distance:float = TRAIL_RADIUS * sqrt(randf())
-					sparks.append({"mode": 1, "pos": player.global_position + Vector2(cos(angle), sin(angle)) * distance, "kind": kind, "age": 0.0})
+					sparks.append({"mode": 1, "pos": center + Vector2(cos(angle), sin(angle)) * distance, "kind": kind, "age": 0.0})
 	if shake_ref != null:
 		var emitter:Node2D = shake_ref.get_ref() as Node2D
 		if not is_instance_valid(emitter) or emitter.is_queued_for_deletion():
@@ -111,6 +155,12 @@ func _process(delta:float) -> void:
 				var scatter:float = SHAKE_SPREAD * sqrt(randf())
 				var scatter_angle:float = randf_range(0.0, TAU)
 				sparks.append({"mode": 2, "pos": emitter.global_position + Vector2(0.0, -SHAKE_LIFT) + Vector2(cos(scatter_angle), sin(scatter_angle)) * scatter, "vel": Vector2(cos(angle), sin(angle)) * speed, "kind": randi_range(0, 1), "age": 0.0, "life": randf_range(0.6, 1.0)})
+	if starfield:
+		star_timer -= delta
+		if star_timer <= 0.0:
+			star_timer = randf_range(0.1, 0.3)
+			var view:Vector2 = get_viewport_rect().size
+			sparks.append(_make_star(view.y + STAR_MARGIN))
 	for i:int in range(sparks.size() - 1, -1, -1):
 		var spark:Dictionary = sparks[i]
 		spark.age += delta
@@ -119,6 +169,11 @@ func _process(delta:float) -> void:
 			spark.pos += spark.vel * delta
 			spark.vel.y += SHAKE_GRAVITY * delta
 			if spark.age >= spark.life:
+				sparks.remove_at(i)
+			continue
+		if mode == 3:
+			spark.pos.y -= spark.speed * delta
+			if spark.pos.y < -STAR_MARGIN:
 				sparks.remove_at(i)
 			continue
 		if mode == 0:
@@ -149,6 +204,9 @@ func _draw() -> void:
 			if not is_instance_valid(source) or not source.is_visible_in_tree():
 				continue
 			center = to_local(source.global_position) + spark.offset
+		elif mode == 3:
+			# Stars live in screen coordinates, fixed to the window.
+			center = to_local(get_viewport().get_canvas_transform().affine_inverse() * spark.pos)
 		else:
 			center = to_local(spark.pos)
 			if mode == 2:

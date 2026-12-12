@@ -1135,10 +1135,17 @@ func show_stage_start() -> void:
 	var score_footer:PixelFont = make_score_footer()
 	Game_Window.add_child(score_footer)
 	score_footer.set_text(score_footer_text(), Color.WHITE)
+	# The black screen flies stars upward; they are already in flight
+	# when the fade reveals them and keep flying through the fade out.
+	if is_instance_valid(sparkles):
+		sparkles.set_starfield(true)
 	await fade_to(0.0)
 	music.play_jingle(Music_class.Track.INTERMISSION)
 	await music.wait_jingle_end(1.8)
 	await fade_to(1.0)
+	# Screen is black again: drop the star field, back to normal mode.
+	if is_instance_valid(sparkles):
+		sparkles.set_starfield(false)
 	stage_text.queue_free()
 	score_footer.queue_free()
 	Stage_TILES.show()

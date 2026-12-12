@@ -21,7 +21,7 @@ Global="*res://SCRIPTS/GLOBAL/Global.gd"
 
 [audio]
 
-driver/output_latency=25
+	driver/output_latency=40
 
 [display]
 
