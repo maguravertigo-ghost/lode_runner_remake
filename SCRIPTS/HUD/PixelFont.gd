@@ -61,6 +61,17 @@ func set_text(new_text: String, color: Color = default_color) -> void:
 		_color = color
 		queue_redraw()
 
+# Narrow glyphs get a one-pixel left hint when a line is drawn: the glyph
+# itself shifts one pixel left and the next one starts one pixel earlier.
+const NARROW_CHARS:String = "1ILTY"
+
+func _narrow_count(line:String) -> int:
+	var count:int = 0
+	for ch in line:
+		if ch in NARROW_CHARS:
+			count += 1
+	return count
+
 func _draw() -> void:
 	if _text.is_empty() or not font_texture:
 		return
@@ -75,7 +86,7 @@ func _draw() -> void:
 	
 	var max_line_width = 0
 	for line in lines:
-		var line_width = line.length() * (scaled_char_size.x + scaled_spacing) - scaled_spacing
+		var line_width = line.length() * (scaled_char_size.x + scaled_spacing) - scaled_spacing - _narrow_count(line) * scale_factor
 		if line_width > max_line_width:
 			max_line_width = line_width
 	var total_height = lines.size() * (scaled_char_size.y + scaled_line_spacing) - scaled_line_spacing
@@ -99,15 +110,16 @@ func _draw() -> void:
 		# Center/right-align each line independently, not against the widest
 		# line; the lives intermission contains two different line lengths.
 		var current_x:float = start_x
-		var line_width:float = line.length() * (scaled_char_size.x + scaled_spacing) - scaled_spacing
+		var line_width:float = line.length() * (scaled_char_size.x + scaled_spacing) - scaled_spacing - _narrow_count(line) * scale_factor
 		if horizontal_alignment == 0:
 			current_x = (control_size.x - line_width) / 2.0
 		elif horizontal_alignment == 1:
 			current_x = control_size.x - line_width
 		for ch in line:
 			var idx = _char_map.get(ch, -1)
+			var hint:float = -scale_factor if ch in NARROW_CHARS else 0.0
 			if idx != -1:
 				var rect = _char_rects[idx]
-				draw_texture_rect_region(font_texture, Rect2(current_x, current_y, scaled_char_size.x, scaled_char_size.y), rect, _color)
-			current_x += scaled_char_size.x + scaled_spacing
+				draw_texture_rect_region(font_texture, Rect2(current_x + hint, current_y, scaled_char_size.x, scaled_char_size.y), rect, _color)
+			current_x += scaled_char_size.x + scaled_spacing + hint
 		current_y += scaled_char_size.y + scaled_line_spacing

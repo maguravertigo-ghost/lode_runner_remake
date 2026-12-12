@@ -47,6 +47,14 @@ func _ready() -> void:
 	# look stable no matter what the file says.
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
 	RenderingServer.set_default_clear_color(Color(0, 0, 0, 1))
+	# Pixel-perfect 2D: snap canvas transforms to whole pixels so tile
+	# quads never leave hairline cracks at non-integer window scales (the
+	# fullscreen glitch between bricks). The project setting is read at
+	# startup; the runtime call keeps it on even if project.godot is
+	# rewritten by the editor. Only the transform snap is used - the
+	# engine docs advise against combining it with the vertex snap.
+	if RenderingServer.has_method("viewport_set_snap_2d_transforms_to_pixel"):
+		RenderingServer.call("viewport_set_snap_2d_transforms_to_pixel", get_viewport().get_viewport_rid(), true)
 
 static func get_cell_value(param_index_vec:Vector2i) -> int:
 	#var atlas_coord:Vector2i = G.GAME.Stage_TILES.get_cell_atlas_coords(param_index_vec)

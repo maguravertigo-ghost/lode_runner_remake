@@ -20,8 +20,22 @@ var climbed:bool = false
 var celebration_time:float = 0.0
 var top_y:float
 var placeholder_cells:Dictionary = {}
+# The taken secret item drops in when the hero shakes the gold dust off:
+# from the bot's height, three cells right of the hero, fading from
+# transparent to full, then bouncing like a ball until it settles.
+const BONUS_GRAVITY:float = 1100.0
+const BONUS_BOUNCE:float = 0.45
+const BONUS_FADE:float = 0.45
+const BONUS_SETTLE:float = 55.0
+var bonus_sprite:Sprite2D
+var bonus_drop:bool = false
+var bonus_velocity:float = 0.0
+var bonus_fall_time:float = 0.0
+var bonus_taken:bool = false
+var bonus_frame:int = 0
+var floor_y:float = 0.0
 
-func begin(layer:TileMapLayer, gold_count:int, bot_count:int) -> void:
+func begin(layer:TileMapLayer, gold_count:int, bot_count:int, taken:bool = false, frame:int = 0) -> void:
 	# Placeholders in the editor mark positions, not rendered level tiles.
 	var hero_cell:Vector2i = Vector2i(6, 11)
 	var gold_cell:Vector2i = Vector2i(5, 1)
@@ -49,6 +63,9 @@ func begin(layer:TileMapLayer, gold_count:int, bot_count:int) -> void:
 	layer.show()
 	hero_sprite = sprite_from_scene(G.Player_SRC, "walk_ladder")
 	hero_sprite.position = cell_center(hero_cell + Vector2i.LEFT)
+	floor_y = hero_sprite.position.y
+	bonus_taken = taken
+	bonus_frame = frame
 	var ladder_top:int = hero_cell.y
 	for cell:Vector2i in layer.get_used_cells():
 		if cell.x == hero_cell.x - 1 and layer.get_cell_atlas_coords(cell).x == G.Tile.LADDER:
@@ -126,6 +143,26 @@ func show_row(index:int) -> void:
 	tally_value = 0
 	tally_timer = 0.0
 
+# The secret item of the stage falls in as the hero shakes the dust off:
+# from the bot's height, three cells right of the hero, fading in and
+# bouncing on the floor like an elastic ball before it settles.
+func start_bonus_drop() -> void:
+	bonus_drop = true
+	bonus_velocity = 0.0
+	bonus_fall_time = 0.0
+	bonus_sprite = Sprite2D.new()
+	bonus_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	bonus_sprite.z_as_relative = false
+	bonus_sprite.z_index = 1000
+	bonus_sprite.material = gold_sprite.material # the same black contour
+	var atlas:AtlasTexture = AtlasTexture.new()
+	atlas.atlas = G.GAME.BONUS_ITEM_TEX
+	atlas.region = Rect2(bonus_frame * G.Box_W, 0, G.Box_W, G.Box_W)
+	bonus_sprite.texture = atlas
+	bonus_sprite.position = Vector2(hero_sprite.position.x + 3.0 * G.Box_W, bot_sprite.position.y)
+	bonus_sprite.modulate.a = 0.0
+	add_child(bonus_sprite)
+
 func _process(delta:float) -> void:
 	if not climbed:
 		hero_sprite.position.y = move_toward(hero_sprite.position.y, top_y, 12.0 * delta)
@@ -136,6 +173,20 @@ func _process(delta:float) -> void:
 			# sparks (up-left, gravity, fading) for the whole tally.
 			if is_instance_valid(G.GAME) and is_instance_valid(G.GAME.sparkles):
 				G.GAME.sparkles.set_shake_emitter(hero_sprite)
+			if bonus_taken:
+				start_bonus_drop()
+	if bonus_drop and is_instance_valid(bonus_sprite):
+		bonus_fall_time += delta
+		bonus_sprite.modulate.a = minf(bonus_fall_time / BONUS_FADE, 1.0)
+		bonus_velocity += BONUS_GRAVITY * delta
+		bonus_sprite.position.y += bonus_velocity * delta
+		if bonus_sprite.position.y >= floor_y:
+			bonus_sprite.position.y = floor_y
+			bonus_velocity = -bonus_velocity * BONUS_BOUNCE
+			if absf(bonus_velocity) < BONUS_SETTLE:
+				bonus_velocity = 0.0
+				bonus_drop = false
+	
 	if not tally_done:
 		tally_timer += delta
 		if tally_timer >= 0.16:

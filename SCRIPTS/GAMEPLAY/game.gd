@@ -49,6 +49,10 @@ var hiscore_beaten:bool = false
 const BONUS_ITEM_TEX:Texture2D = preload("res://ASSETS/ITEMS/Collection.png")
 const BONUS_ITEM_FRAMES:int = 8
 var bonus_item:Sprite2D = null
+# The random item frame picked this stage and whether the player grabbed
+# it - the tally screen replays the same item as a falling bonus.
+var bonus_frame:int = 0
+var bonus_collected:bool = false
 var hero_spawn_index:Vector2i = Vector2i(-1, -1)
 
 # Main menu overlay (logo + menu block) shown before the first game start.
@@ -995,7 +999,8 @@ func spawn_bonus_item() -> void:
 	sprite.z_index = 550
 	var atlas:AtlasTexture = AtlasTexture.new()
 	atlas.atlas = BONUS_ITEM_TEX
-	atlas.region = Rect2(randi_range(0, BONUS_ITEM_FRAMES - 1) * G.Box_W, 0, G.Box_W, G.Box_W)
+	bonus_frame = randi_range(0, BONUS_ITEM_FRAMES - 1)
+	atlas.region = Rect2(bonus_frame * G.Box_W, 0, G.Box_W, G.Box_W)
 	sprite.texture = atlas
 	sprite.position = get_position_from_GRID_indexes(hero_spawn_index)
 	gameplay_container().add_child(sprite)
@@ -1015,6 +1020,7 @@ func update_bonus_item() -> void:
 	music.play_sfx("get_gold")
 	bonus_item.queue_free()
 	bonus_item = null
+	bonus_collected = true
 	# The fruit is worth one extra life, capped at 99.
 	LIVES = mini(LIVES + 1, MAX_LIVES)
 	update_hud(LIVES, Player_link.GOLD_collected, GOLD_TOTAL, BOT_TOTAL)
@@ -1241,7 +1247,7 @@ func start_intermission() -> void:
 	intermission = Intermission_class.new()
 	intermission.name = "Intermission"
 	CAM_link.add_child(intermission)
-	intermission.begin(layer, gold_count, bot_count)
+	intermission.begin(layer, gold_count, bot_count, bonus_collected, bonus_frame)
 	intermission.finished.connect(finish_intermission)
 	# The victory melody starts exactly as the screen leaves the darkening
 	# and the tally screen is fully visible - not a moment earlier. The
@@ -1275,6 +1281,8 @@ func rebuild_level() -> void:
 	HOLES_ARR.clear()
 	dissolving_holes.clear()
 	bonus_item = null
+	bonus_frame = 0
+	bonus_collected = false
 	bot_step_claims.clear()
 	bot_step_requests.clear()
 	bot_step_queues.clear()
