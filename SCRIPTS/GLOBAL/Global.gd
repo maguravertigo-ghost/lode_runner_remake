@@ -40,6 +40,14 @@ static var Observe_Target:Character_class
 func _init() -> void:
 	link = self
 
+func _ready() -> void:
+	# Window behaviour is enforced in code: fit the game by height and
+	# letterbox wider screens with absolute black bars. Godot editor saves
+	# rewrite project.godot and can drop these keys - the code keeps the
+	# look stable no matter what the file says.
+	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+	RenderingServer.set_default_clear_color(Color(0, 0, 0, 1))
+
 static func get_cell_value(param_index_vec:Vector2i) -> int:
 	#var atlas_coord:Vector2i = G.GAME.Stage_TILES.get_cell_atlas_coords(param_index_vec)
 	#var cell_value:int = atlas_coord.x
