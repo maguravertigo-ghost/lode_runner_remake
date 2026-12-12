@@ -84,11 +84,16 @@ func sprite_from_scene(scene:PackedScene, animation:StringName) -> AnimatedSprit
 	var template:Node = scene.instantiate()
 	var body:AnimatedSprite2D = template.get_node("Body") as AnimatedSprite2D
 	var frames:SpriteFrames = body.sprite_frames
+	# The same outline shader as the in-game characters (the black
+	# contour material lives on the template Body) - captured before
+	# the template node is freed.
+	var body_material:Material = body.material
 	if template is Character_class:
 		(template as Character_class).ANIM.free()
 	template.free()
 	var sprite:AnimatedSprite2D = AnimatedSprite2D.new()
 	sprite.sprite_frames = frames
+	sprite.material = body_material
 	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	sprite.z_as_relative = false
 	sprite.z_index = 1000

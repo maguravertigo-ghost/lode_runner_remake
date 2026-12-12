@@ -536,24 +536,46 @@ func update_ai_direction() -> void:
 		# forward instead of freezing on the spot.
 		try_patrol(current)
 
-# Walk forward when the chase field gives no step: keep the facing
-# direction, turn around only when both sides are closed. This is how a
-# bot can be herded into a freshly dug hole.
+# Walk forward when the chase field gives no step. At a wall the bot
+# checks the opposite side: in a closed pocket both ways end at walls, so
+# it stops and waits facing the wall; only a really open side is worth
+# turning to. A dug passage reconnects the chase field at once.
 func try_patrol(current:Vector2i) -> void:
 	var forward:int = 1 if Body.scale.x < 0 else -1
-	for direction:int in [forward, -forward]:
-		var target:Vector2i = current + Vector2i(direction, 0)
-		if not G.GAME.bot_pathfinder.can_step(G.GAME, current, target):
-			continue
-		var tile:int = G.GAME.GRID[target.y][target.x]
-		if tile == G.Tile.BRICKS or tile == G.Tile.SOLID or bot_blocks_cell(target):
-			continue
-		if not G.GAME.request_bot_step(self, target):
-			continue
-		ai_target_cell = target
-		ai_direction = Vector2i(direction, 0)
+	if try_patrol_step(current, forward):
 		return
-	# Both sides are closed: stand and wait, no sprite flicker.
+	if not patrol_side_open(current, -forward):
+		return
+	try_patrol_step(current, -forward)
+
+func try_patrol_step(current:Vector2i, direction:int) -> bool:
+	var target:Vector2i = current + Vector2i(direction, 0)
+	if not G.GAME.bot_pathfinder.can_step(G.GAME, current, target):
+		return false
+	var tile:int = G.GAME.GRID[target.y][target.x]
+	if tile == G.Tile.BRICKS or tile == G.Tile.SOLID or bot_blocks_cell(target):
+		return false
+	if not G.GAME.request_bot_step(self, target):
+		return false
+	ai_target_cell = target
+	ai_direction = Vector2i(direction, 0)
+	return true
+
+# True when the side leads out of the pocket: a wall closes the side,
+# but a gap in the floor, an opening or the room edge is a way out.
+func patrol_side_open(current:Vector2i, direction:int) -> bool:
+	var cell:Vector2i = current
+	for step:int in G.Columns:
+		var target:Vector2i = cell + Vector2i(direction, 0)
+		if target.x < 0 or target.x >= G.Columns:
+			return true
+		var tile:int = G.GAME.GRID[target.y][target.x]
+		if tile == G.Tile.BRICKS or tile == G.Tile.SOLID:
+			return false
+		if not G.GAME.bot_pathfinder.can_step(G.GAME, cell, target):
+			return true
+		cell = target
+	return true
 
 func try_detour() -> void:
 	if x_offset != 0 or y_offset != 0 or ai_direction == Vector2i.ZERO:
@@ -579,8 +601,9 @@ func ensure_supported(delta:float) -> void:
 		unsupported_time = 0.0
 		return
 	# A ladder below is real support too (walking across a ladder top must
-	# never be treated as hovering - that bounced bots forever).
-	if is_solid_cell(xi, yi + 1) or (yi + 1 < G.Rows and G.GAME.GRID[yi + 1][xi] >= G.Tile.LADDER) or G.GAME.trapped_bot_at(Vector2i(xi, yi + 1)):
+	# never be treated as hovering - that bounced bots forever). So is a
+	# live bot's head below: standing on a head is legal support.
+	if is_solid_cell(xi, yi + 1) or (yi + 1 < G.Rows and G.GAME.GRID[yi + 1][xi] >= G.Tile.LADDER) or G.GAME.trapped_bot_at(Vector2i(xi, yi + 1)) or G.GAME.bot_head_at(Vector2i(xi, yi + 1), self) != null:
 		unsupported_time = 0.0
 		return
 	unsupported_time += delta

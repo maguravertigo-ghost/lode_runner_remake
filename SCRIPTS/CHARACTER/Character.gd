@@ -368,8 +368,8 @@ func move(delta: float) -> void:
 			else:
 				var below_cell:int = G.GAME.GRID[yi + 1][xi]
 				if below_cell < G.Tile.LADDER:
-					# A bot's head is a floor the hero runs across.
-					can_fall = not (playable and G.GAME.bot_head_at(Vector2i(xi, yi + 1)) != null)
+					# A bot's head is a floor characters run across.
+					can_fall = G.GAME.bot_head_at(Vector2i(xi, yi + 1), self) == null
 			
 			if can_fall:
 				y_offset += move_speed # ?? 2 or 1 ???
@@ -399,9 +399,9 @@ func move(delta: float) -> void:
 func process_falling(delta: float) -> void:
 	# Check support before crossing into the next cell, including when the
 	# fall began inside a hole or a brick regenerated during the fall.
-	# A trapped bot also acts as temporary floor; so does any live bot's
-	# head for the hero - that is the championship perch.
-	if y_offset >= 0 and (is_solid_cell(xi, yi + 1) or G.GAME.trapped_bot_at(Vector2i(xi, yi + 1)) or (playable and G.GAME.bot_head_at(Vector2i(xi, yi + 1)) != null)):
+	# A trapped bot acts as temporary floor; so does any live bot's head -
+	# a falling bot lands on the head below instead of gluing into it.
+	if y_offset >= 0 and (is_solid_cell(xi, yi + 1) or G.GAME.trapped_bot_at(Vector2i(xi, yi + 1)) or G.GAME.bot_head_at(Vector2i(xi, yi + 1), self) != null):
 		y_offset = 0
 		position.y = y
 		if x_dir == 0:

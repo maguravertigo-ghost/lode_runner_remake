@@ -497,13 +497,15 @@ func trapped_bot_at(cell:Vector2i) -> bool:
 			return true
 	return false
 
-# A live bot whose body fills the cell: its head is a one-way platform the
-# hero can stand and run on, even while the bot is falling.
-func bot_head_at(cell:Vector2i) -> Bot_class:
+# A live bot whose body fills the cell: its head is a one-way platform
+# any character can stand and run on, even while the bot is falling.
+# `except` skips the requester itself.
+func bot_head_at(cell:Vector2i, except:Character_class = null) -> Bot_class:
 	for bot:Bot_class in BOTS_ARR:
-		if is_instance_valid(bot) and bot.state != Character_class.STATE_DIE and bot.state != Character_class.STATE_RESPAWN:
-			if cell_from_position(bot.position) == cell:
-				return bot
+		if bot == except or not is_instance_valid(bot) or bot.state == Character_class.STATE_DIE or bot.state == Character_class.STATE_RESPAWN:
+			continue
+		if cell_from_position(bot.position) == cell:
+			return bot
 	return null
 
 func bot_stands_on_brick(cell:Vector2i) -> bool:
@@ -881,6 +883,9 @@ func Make_Hole_in_the_floor(param_Index_vec:Vector2i) -> bool:
 
 func finish_dissolving_hole(cell:Vector2i, hole:Object_class) -> void:
 	dissolving_holes.erase(cell)
+	# Terrain changed - rebuild the chase field so bots see the new
+	# passage (or the restored floor) at once.
+	bot_pathfinder.distances.clear()
 	if hole.Body.speed_scale < 0.0:
 		set_room_cell(cell, Vector2i(G.Tile.BRICKS, 0))
 		return

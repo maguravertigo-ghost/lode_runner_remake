@@ -10,7 +10,8 @@ const DOT:Texture2D = preload("res://ASSETS/EFFECTS/Golden_dot_B.png")
 const STAR:Texture2D = preload("res://ASSETS/EFFECTS/Tinkle_star.png")
 const RADIUS:float = 6.0
 # The hero's dust trail spreads twice as wide as a pile and spawns at
-# his position a few frames back: the wake is behind him while he runs
+# his position a few frames back in strict quarter-second pulses - one
+# glint at a time, four a second: the wake is behind him while he runs
 # and on him while he stands, whatever the camera does.
 const TRAIL_RADIUS:float = 12.0
 const TRAIL_HISTORY:int = 12
@@ -33,6 +34,8 @@ const STAR_SMALL_FRAME:float = 0.44
 # Extra twinkle on top of the animation: the small star drops out of
 # sight and returns with a short interval between the states.
 const STAR_SMALL_BLINK:float = 0.11
+# The trail glint pulse: strict intervals, one particle per pulse.
+const TRAIL_INTERVAL:float = 0.25
 const FRAME_SECONDS:float = 0.065
 const SHAKE_GRAVITY:float = 130.0
 const SHAKE_LIFT:float = 6.0
@@ -42,6 +45,7 @@ var sparks:Array[Dictionary] = []
 # themselves when their node disappears.
 var trail_ref:WeakRef = null
 var trail_timer:float = 0.0
+var trail_kind:int = 0
 var trail_history:Array[Vector2] = []
 var shake_ref:WeakRef = null
 var shake_timer:float = 0.0
@@ -72,7 +76,8 @@ func register_source(source:Node2D) -> void:
 # each spot he passes, forming a short sparse trail behind him.
 func set_player_trail(player:Node2D) -> void:
 	trail_ref = weakref(player) if is_instance_valid(player) else null
-	trail_timer = randf_range(0.1, 0.5)
+	trail_timer = 0.0
+	trail_kind = 0
 	trail_history.clear()
 	if trail_ref != null:
 		trail_history.append(player.global_position)
@@ -151,17 +156,18 @@ func _process(delta:float) -> void:
 				trail_history.remove_at(0)
 			trail_timer -= delta
 			if trail_timer <= 0.0:
-				trail_timer = randf_range(0.18, 0.4)
-				# Same pair as on the piles, frozen where it spawned -
-				# at the hero's position a few frames back, so the pair
-				# finishes its animation in his wake: behind him while
-				# he runs, on him while he stands, whatever the camera
-				# does.
+				# Strict pulse: one glint per quarter second (four a
+				# second), the timer keeps its phase instead of drifting.
+				trail_timer += TRAIL_INTERVAL
+				# Frozen where it spawned - at the hero's position a few
+				# frames back, so the glint finishes its animation in his
+				# wake: behind him while he runs, on him while he stands,
+				# whatever the camera does. Kinds alternate each pulse.
 				var center:Vector2 = trail_history[0]
-				for kind:int in 2:
-					var angle:float = randf_range(0.0, TAU)
-					var distance:float = TRAIL_RADIUS * sqrt(randf())
-					sparks.append({"mode": 1, "pos": center + Vector2(cos(angle), sin(angle)) * distance, "kind": kind, "age": 0.0})
+				trail_kind = 1 - trail_kind
+				var angle:float = randf_range(0.0, TAU)
+				var distance:float = TRAIL_RADIUS * sqrt(randf())
+				sparks.append({"mode": 1, "pos": center + Vector2(cos(angle), sin(angle)) * distance, "kind": trail_kind, "age": 0.0})
 	if shake_ref != null:
 		var emitter:Node2D = shake_ref.get_ref() as Node2D
 		if not is_instance_valid(emitter) or emitter.is_queued_for_deletion() or not emitter.is_visible_in_tree():
