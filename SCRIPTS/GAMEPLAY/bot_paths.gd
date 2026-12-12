@@ -27,9 +27,13 @@ func can_step(game, start:Vector2i, finish:Vector2i) -> bool:
 	var direction:Vector2i = finish - start
 	var tile:int = tile_at(game, start)
 	var below:Vector2i = start + Vector2i.DOWN
+	# Floor support is checked on the STATIC map on purpose: the chase
+	# routes over a freshly dug floor and the bot physically falls into
+	# the pit - that is the trap game. Only the cells themselves (holes
+	# in walls) use the live map.
 	var below_tile:int = G.Tile.SOLID
 	if in_bounds(below):
-		below_tile = tile_at(game, below)
+		below_tile = game.PATH_GRID[below.y][below.x]
 	if direction == Vector2i.UP:
 		return tile == G.Tile.LADDER
 	if direction == Vector2i.DOWN:

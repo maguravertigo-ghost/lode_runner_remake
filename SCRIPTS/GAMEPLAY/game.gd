@@ -1239,7 +1239,9 @@ func start_intermission() -> void:
 	intermission.begin(layer, gold_count, bot_count)
 	intermission.finished.connect(finish_intermission)
 	# The victory melody starts exactly as the screen leaves the darkening
-	# and the tally screen is fully visible - not a moment earlier.
+	# and the tally screen is fully visible - not a moment earlier. The
+	# room theme fades out under it: LEVEL_CLEAR takes over the audio.
+	music.fade_out_observe()
 	await fade_to(0.0)
 	music.play_jingle(Music_class.Track.LEVEL_CLEAR)
 
