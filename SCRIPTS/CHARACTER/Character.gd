@@ -309,15 +309,8 @@ func move(delta: float) -> void:
 	
 	# move horizontally
 	if x_dir != 0:
-		# PIT is a one-way vertical passage, never a side entrance or exit.
-		var next_xi:int = xi + x_dir
-		var pit_blocks:bool = current_cell == G.Tile.PIT
-		if next_xi >= 0 and next_xi < G.Columns and x_offset * x_dir >= 0:
-			pit_blocks = pit_blocks or G.GAME.GRID[yi][next_xi] == G.Tile.PIT
-		if pit_blocks:
-			x_dir = 0
-			ANIM.pause()
-		elif x_offset == 0:
+		# A false brick (PIT) hides an empty cell: pass it from any side.
+		if x_offset == 0:
 			if is_solid_cell(xi + x_dir, yi):
 				x_dir = 0
 				if ANIM.anim_speed != 0:
@@ -375,7 +368,8 @@ func move(delta: float) -> void:
 			else:
 				var below_cell:int = G.GAME.GRID[yi + 1][xi]
 				if below_cell < G.Tile.LADDER:
-					can_fall = true
+					# A bot's head is a floor the hero runs across.
+					can_fall = not (playable and G.GAME.bot_head_at(Vector2i(xi, yi + 1)) != null)
 			
 			if can_fall:
 				y_offset += move_speed # ?? 2 or 1 ???
@@ -405,8 +399,9 @@ func move(delta: float) -> void:
 func process_falling(delta: float) -> void:
 	# Check support before crossing into the next cell, including when the
 	# fall began inside a hole or a brick regenerated during the fall.
-	# A trapped bot also acts as temporary floor.
-	if y_offset >= 0 and (is_solid_cell(xi, yi + 1) or G.GAME.trapped_bot_at(Vector2i(xi, yi + 1))):
+	# A trapped bot also acts as temporary floor; so does any live bot's
+	# head for the hero - that is the championship perch.
+	if y_offset >= 0 and (is_solid_cell(xi, yi + 1) or G.GAME.trapped_bot_at(Vector2i(xi, yi + 1)) or (playable and G.GAME.bot_head_at(Vector2i(xi, yi + 1)) != null)):
 		y_offset = 0
 		position.y = y
 		if x_dir == 0:

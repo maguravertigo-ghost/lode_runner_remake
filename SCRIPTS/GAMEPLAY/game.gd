@@ -247,6 +247,10 @@ func hero_hits_bot(hero:Hero_class, bot:Bot_class) -> bool:
 	var bot_cell:Vector2i = cell_from_position(bot.position)
 	if absi(hero_cell.x - bot_cell.x) > 1 or absi(hero_cell.y - bot_cell.y) > 1:
 		return false
+	# Directly above the bot means standing or landing on its head - a
+	# platform contact, never a capture.
+	if hero_cell.x == bot_cell.x and hero_cell.y == bot_cell.y - 1:
+		return false
 	var contact_distance:float = float(G.Box_W - 3)
 	return hero.position.distance_squared_to(bot.position) <= contact_distance * contact_distance
 
@@ -492,6 +496,15 @@ func trapped_bot_at(cell:Vector2i) -> bool:
 		if is_instance_valid(bot) and bot.state == Character_class.STATE_TRAPPED and cell_from_position(bot.position) == cell:
 			return true
 	return false
+
+# A live bot whose body fills the cell: its head is a one-way platform the
+# hero can stand and run on, even while the bot is falling.
+func bot_head_at(cell:Vector2i) -> Bot_class:
+	for bot:Bot_class in BOTS_ARR:
+		if is_instance_valid(bot) and bot.state != Character_class.STATE_DIE and bot.state != Character_class.STATE_RESPAWN:
+			if cell_from_position(bot.position) == cell:
+				return bot
+	return null
 
 func bot_stands_on_brick(cell:Vector2i) -> bool:
 	# The bot's center must actually be in the cell above the brick.

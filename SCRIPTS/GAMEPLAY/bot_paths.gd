@@ -8,31 +8,36 @@ var distances:Array[PackedInt32Array] = []
 func in_bounds(cell:Vector2i) -> bool:
 	return cell.x >= 0 and cell.x < G.Columns and cell.y >= 0 and cell.y < G.Rows
 
+# A dug hole is an open cell even though the static map keeps the brick:
+# the championship bots chase through open holes and fall into them.
+func tile_at(game, cell:Vector2i) -> int:
+	if game.PATH_GRID[cell.y][cell.x] == G.Tile.BRICKS and game.GRID[cell.y][cell.x] == G.Tile.TRAP:
+		return G.Tile.TRAP
+	return game.PATH_GRID[cell.y][cell.x]
+
 func walkable(game, cell:Vector2i) -> bool:
 	if not in_bounds(cell):
 		return false
-	var tile:int = game.PATH_GRID[cell.y][cell.x]
+	var tile:int = tile_at(game, cell)
 	return tile != G.Tile.BRICKS and tile != G.Tile.SOLID
 
 func can_step(game, start:Vector2i, finish:Vector2i) -> bool:
 	if not walkable(game, start) or not walkable(game, finish):
 		return false
 	var direction:Vector2i = finish - start
-	var tile:int = game.PATH_GRID[start.y][start.x]
-	var destination:int = game.PATH_GRID[finish.y][finish.x]
-	# PIT can only be entered from above and exited downward.
-	if (tile == G.Tile.PIT or destination == G.Tile.PIT) and direction != Vector2i.DOWN:
-		return false
+	var tile:int = tile_at(game, start)
 	var below:Vector2i = start + Vector2i.DOWN
 	var below_tile:int = G.Tile.SOLID
 	if in_bounds(below):
-		below_tile = game.PATH_GRID[below.y][below.x]
+		below_tile = tile_at(game, below)
 	if direction == Vector2i.UP:
 		return tile == G.Tile.LADDER
 	if direction == Vector2i.DOWN:
-		return tile == G.Tile.LADDER or tile == G.Tile.TUBE or tile == G.Tile.TRAP or tile == G.Tile.PIT or below_tile <= G.Tile.LADDER
+		return tile == G.Tile.LADDER or tile == G.Tile.TUBE or tile == G.Tile.TRAP or below_tile <= G.Tile.LADDER
+	# A false brick (PIT) hides an empty cell: cross it from any side like
+	# air. A dug hole with floor under it is a passage, not a pit.
 	if direction == Vector2i.LEFT or direction == Vector2i.RIGHT:
-		return tile == G.Tile.LADDER or tile == G.Tile.TUBE or (tile != G.Tile.TRAP and below_tile >= G.Tile.LADDER)
+		return tile == G.Tile.LADDER or tile == G.Tile.TUBE or below_tile >= G.Tile.LADDER
 	return false
 
 # If the player is in a newly dug brick cell, aim at the nearest original
@@ -68,7 +73,7 @@ func predict_fall_landing(game, hero:Hero_class) -> Vector2i:
 	while cell.y + 1 < G.Rows:
 		var below:Vector2i = cell + Vector2i.DOWN
 		var below_tile:int = game.GRID[below.y][below.x]
-		if below_tile == G.Tile.BRICKS or below_tile == G.Tile.SOLID or game.trapped_bot_at(below):
+		if below_tile == G.Tile.BRICKS or below_tile == G.Tile.SOLID or game.trapped_bot_at(below) or game.bot_head_at(below) != null:
 			return cell
 		cell = below
 		# The movement code catches tubes on entry and lands above ladder or
@@ -79,24 +84,18 @@ func predict_fall_landing(game, hero:Hero_class) -> Vector2i:
 			return cell
 		below = cell + Vector2i.DOWN
 		below_tile = game.GRID[below.y][below.x]
-		if below_tile > G.Tile.TUBE or game.trapped_bot_at(below):
+		if below_tile > G.Tile.TUBE or game.trapped_bot_at(below) or game.bot_head_at(below) != null:
 			return cell
 	return cell
 
-# Map a landing in dug bricks to the entrance directly above the hole. The
-# bot field stays on the original map: it will still physically fall into a
-# hole, but will not navigate through the altered brick as a shortcut.
+# The goal is the player's own cell - open dug holes included, so a bot
+# follows him through a fresh hole instead of freezing outside the brick.
 func player_goal(game, hero:Hero_class) -> Vector2i:
 	var cell:Vector2i = game.cell_from_position(hero.position)
 	if hero.state == Character_class.STATE_FALLING:
 		cell = predict_fall_landing(game, hero)
-	if not in_bounds(cell):
-		return project_goal(game, cell)
-	var entrance:Vector2i = cell
-	while entrance.y > 0 and game.PATH_GRID[entrance.y][entrance.x] == G.Tile.BRICKS and game.GRID[entrance.y][entrance.x] == G.Tile.TRAP:
-		entrance.y -= 1
-	if walkable(game, entrance):
-		return entrance
+	if walkable(game, cell):
+		return cell
 	return project_goal(game, cell)
 
 func distance_at(cell:Vector2i) -> int:

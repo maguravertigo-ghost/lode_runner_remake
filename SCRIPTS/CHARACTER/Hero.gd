@@ -63,6 +63,24 @@ func _process(delta: float) -> void:
 			face_dir = x_dir
 			Body.scale.x = -face_dir
 
+	# A bot's head is a one-way platform. Keep standing on it while it is
+	# under the feet; a falling head carries the hero down like a moving
+	# platform (a ride has no fall state and no fall sounds); when the head
+	# steps away, gravity returns at once instead of leaving him hovering.
+	if state == STATE_IDLE or state == STATE_WALK_FLOOR:
+		if y_offset == 0 and current_cell <= G.Tile.PIT:
+			var head_bot:Bot_class = G.GAME.bot_head_at(Vector2i(xi, yi + 1))
+			if head_bot == null:
+				if x_offset == 0:
+					enter_state(STATE_FALLING)
+			elif head_bot.state == Character_class.STATE_FALLING and x_dir == 0 and x_offset == 0:
+				y_offset += head_bot.fall_speed
+				if y_offset >= G.Box_W:
+					yi += 1
+					y += G.Box_W
+					y_offset = 0
+					update_cell_info()
+
 	move(delta)
 	if G.GAME.check_hero_bot_collision():
 		return
@@ -96,8 +114,10 @@ func ladder_shot_supported() -> bool:
 		return false
 	if y_offset < -4 or y_offset > 0:
 		return false
-	if G.GAME.trapped_bot_at(Vector2i(xi, yi + 1)):
-		return false
+	# A bot's head is a perch too: the championship herding digs a hole
+	# right from the bot's head.
+	if G.GAME.bot_head_at(Vector2i(xi, yi + 1)) != null:
+		return true
 	var below:int = G.GAME.GRID[yi + 1][xi]
 	if below == G.Tile.BRICKS or below == G.Tile.SOLID:
 		return true

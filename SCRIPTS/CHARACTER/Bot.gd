@@ -84,8 +84,9 @@ func bot_blocks_cell(cell:Vector2i) -> bool:
 func escape_tile_open(cell:Vector2i) -> bool:
 	if cell.x < 0 or cell.x >= G.Columns or cell.y < 0 or cell.y >= G.Rows:
 		return false
+	# A false brick (PIT) hides an empty cell - open like air.
 	var tile:int = G.GAME.GRID[cell.y][cell.x]
-	return tile != G.Tile.BRICKS and tile != G.Tile.SOLID and tile != G.Tile.PIT
+	return tile != G.Tile.BRICKS and tile != G.Tile.SOLID
 
 func escape_cell_open(cell:Vector2i) -> bool:
 	return escape_tile_open(cell) and not bot_blocks_cell(cell)
@@ -198,7 +199,7 @@ func request_clear_trap_top() -> void:
 			if not G.GAME.bot_pathfinder.can_step(G.GAME, top, side) or other.bot_blocks_cell(side):
 				continue
 			var tile:int = G.GAME.GRID[side.y][side.x]
-			if tile == G.Tile.BRICKS or tile == G.Tile.SOLID or tile == G.Tile.PIT:
+			if tile == G.Tile.BRICKS or tile == G.Tile.SOLID:
 				continue
 			if not G.GAME.request_bot_step(other, side):
 				continue
@@ -287,9 +288,9 @@ func try_clear_falling_column(faller:Bot_class) -> bool:
 		var target:Vector2i = cell + direction
 		if not G.GAME.bot_pathfinder.can_step(G.GAME, cell, target):
 			continue
-		# Do not enter a real wall, PIT, another bot, or a reserved destination.
+		# Do not enter a real wall, another bot, or a reserved destination.
 		var tile:int = G.GAME.GRID[target.y][target.x]
-		if tile == G.Tile.BRICKS or tile == G.Tile.SOLID or tile == G.Tile.PIT or bot_blocks_cell(target):
+		if tile == G.Tile.BRICKS or tile == G.Tile.SOLID or bot_blocks_cell(target):
 			continue
 		if not G.GAME.request_bot_step(self, target):
 			continue
@@ -349,9 +350,9 @@ func yield_to(winner:Bot_class) -> void:
 		var target:Vector2i = cell + direction
 		if not G.GAME.bot_pathfinder.can_step(G.GAME, cell, target):
 			continue
-		# Do not enter a wall, PIT, another bot, or a reserved destination.
+		# Do not enter a wall, another bot, or a reserved destination.
 		var tile:int = G.GAME.GRID[target.y][target.x]
-		if tile == G.Tile.BRICKS or tile == G.Tile.SOLID or tile == G.Tile.PIT or bot_blocks_cell(target):
+		if tile == G.Tile.BRICKS or tile == G.Tile.SOLID or bot_blocks_cell(target):
 			continue
 		if not G.GAME.request_bot_step(self, target):
 			continue
@@ -530,6 +531,29 @@ func update_ai_direction() -> void:
 	if next != current:
 		ai_target_cell = next
 		ai_direction = next - current
+	else:
+		# No route to the player: the championship guards keep pacing
+		# forward instead of freezing on the spot.
+		try_patrol(current)
+
+# Walk forward when the chase field gives no step: keep the facing
+# direction, turn around only when both sides are closed. This is how a
+# bot can be herded into a freshly dug hole.
+func try_patrol(current:Vector2i) -> void:
+	var forward:int = 1 if Body.scale.x < 0 else -1
+	for direction:int in [forward, -forward]:
+		var target:Vector2i = current + Vector2i(direction, 0)
+		if not G.GAME.bot_pathfinder.can_step(G.GAME, current, target):
+			continue
+		var tile:int = G.GAME.GRID[target.y][target.x]
+		if tile == G.Tile.BRICKS or tile == G.Tile.SOLID or bot_blocks_cell(target):
+			continue
+		if not G.GAME.request_bot_step(self, target):
+			continue
+		ai_target_cell = target
+		ai_direction = Vector2i(direction, 0)
+		return
+	# Both sides are closed: stand and wait, no sprite flicker.
 
 func try_detour() -> void:
 	if x_offset != 0 or y_offset != 0 or ai_direction == Vector2i.ZERO:
