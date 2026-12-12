@@ -65,6 +65,20 @@ func _ready() -> void:
 		sfx_players.append(player)
 	set_music_volume(music_volume)
 	set_sfx_volume(sfx_volume)
+	_ensure_master_limiter()
+
+# A ceiling on the master bus: when music and effects overlap the mix
+# must not clip - over-the-ceiling peaks are heard as crackle.
+func _ensure_master_limiter() -> void:
+	var bus:int = AudioServer.get_bus_index("Master")
+	if bus < 0:
+		return
+	for index:int in AudioServer.get_bus_effect_count(bus):
+		if AudioServer.get_bus_effect(bus, index) is AudioEffectLimiter:
+			return
+	var limiter:AudioEffectLimiter = AudioEffectLimiter.new()
+	limiter.ceiling_db = -1.0
+	AudioServer.add_bus_effect(bus, limiter)
 
 # Volume is a percentage (0..100); 0 is silence.
 func set_music_volume(percent:int) -> void:

@@ -34,8 +34,13 @@ var anim_playhead:float = 0
 var anim_step:float = 1.0 # const
 
 # Footstep sounds: a walk cycle fires A when frame 0 appears and B on
-# frame 2 - step, step, A-B in a loop, locked to the animation.
+# frame 2 - step, step, A-B in a loop, locked to the animation. A second
+# trigger inside the same footfall window (state churn between cells, or
+# two frames passing at once) is dropped, so the A-B-A-B divisions stay
+# even.
 var footstep_sfx:bool = false
+const STEP_MIN_GAP_MS:int = 70
+var last_step_ms:int = -1000
 const FOOTSTEP_SURFACES:Dictionary = {
 	&"walk_floor": "step",
 	&"walk_ladder": "ladder",
@@ -121,6 +126,10 @@ func _fire_footsteps(from_frame:int, steps:int) -> void:
 			_play_step(surface + "_B")
 
 func _play_step(sound_name:String) -> void:
+	var now:int = Time.get_ticks_msec()
+	if now - last_step_ms < STEP_MIN_GAP_MS:
+		return
+	last_step_ms = now
 	if is_instance_valid(G.GAME) and is_instance_valid(G.GAME.music):
 		G.GAME.music.play_sfx(sound_name)
 

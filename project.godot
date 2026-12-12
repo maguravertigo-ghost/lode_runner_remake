@@ -21,7 +21,8 @@ Global="*res://SCRIPTS/GLOBAL/Global.gd"
 
 [audio]
 
-	driver/output_latency=40
+driver/output_latency=40
+driver/mix_rate=48000
 
 [display]
 

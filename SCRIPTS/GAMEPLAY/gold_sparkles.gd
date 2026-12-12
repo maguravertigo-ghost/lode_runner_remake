@@ -16,13 +16,17 @@ const TRAIL_RADIUS:float = 12.0
 const TRAIL_HISTORY:int = 12
 # Random spawn offset of the shake-off particles, in pixels.
 const SHAKE_SPREAD:float = 6.0
-# Star field for the level intros: small glints (two frames) are far
-# and fast, big glints (four frames) are near and slow. They rise from
-# below the window to above it.
+# Star field for the level intros: two independent glint types. The
+# small one (two frames) pulses fast and flies fast - the far plane; the
+# big one (four frames) plays its glint a bit slower and drifts slower -
+# the near plane. Neither turns into the other. They rise from below the
+# window to above it.
 const STAR_MARGIN:float = 12.0
 const STAR_BIG_CHANCE:float = 0.4
-const STAR_BIG_SPEED:Vector2 = Vector2(30.0, 60.0)
-const STAR_SMALL_SPEED:Vector2 = Vector2(80.0, 140.0)
+const STAR_BIG_SPEED:Vector2 = Vector2(40.0, 70.0)
+const STAR_SMALL_SPEED:Vector2 = Vector2(65.0, 110.0)
+const STAR_BIG_FRAME:float = 0.11
+const STAR_SMALL_FRAME:float = 0.05
 const FRAME_SECONDS:float = 0.065
 const SHAKE_GRAVITY:float = 130.0
 const SHAKE_LIFT:float = 6.0
@@ -97,11 +101,13 @@ func set_starfield(active:bool) -> void:
 
 func _make_star(y:float) -> Dictionary:
 	var view:Vector2 = get_viewport_rect().size
-	# Big glints drift near the view and slow, small ones are far and
-	# fast - a parallax depth feel.
+	# Each type keeps its own animation tempo and speed: the small one
+	# flickers and flies faster (the far plane), the big one glints and
+	# drifts slower (the near plane).
 	var kind:int = 0 if randf() < STAR_BIG_CHANCE else 1
 	var range_speed:Vector2 = STAR_BIG_SPEED if kind == 0 else STAR_SMALL_SPEED
-	return {"mode": 3, "pos": Vector2(randf_range(0.05, 0.95) * view.x, y), "speed": randf_range(range_speed.x, range_speed.y), "kind": kind, "age": 0.0}
+	var anim:float = STAR_BIG_FRAME if kind == 0 else STAR_SMALL_FRAME
+	return {"mode": 3, "pos": Vector2(randf_range(0.05, 0.95) * view.x, y), "speed": randf_range(range_speed.x, range_speed.y), "anim": anim, "kind": kind, "age": 0.0}
 
 func _process(delta:float) -> void:
 	if not is_visible_in_tree():
@@ -225,8 +231,8 @@ func _draw() -> void:
 				tint = Color(1.0, 1.0, 1.0, clampf((spark.life - spark.age) / fade_in, 0.0, 1.0))
 		var frame:int
 		if mode == 3:
-			# Stars loop their two/four frame glint while flying.
-			frame = int(spark.age / FRAME_SECONDS) % count
+			# Each star type loops its own glint at its own tempo.
+			frame = int(spark.age / spark.get("anim", FRAME_SECONDS)) % count
 		else:
 			frame = mini(int(spark.age / FRAME_SECONDS), count - 1)
 		draw_texture_rect_region(texture, Rect2(center - Vector2(size, size) / 2.0, Vector2(size, size)), Rect2(frame * size, 0, size, size), tint)
