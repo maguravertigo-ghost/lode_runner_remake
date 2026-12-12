@@ -127,6 +127,10 @@ func _process(delta:float) -> void:
 		if hero_sprite.position.y <= top_y:
 			climbed = true
 			hero_sprite.play("winner")
+			# The shake-off: gold dust flies off the hero like anvil
+			# sparks (up-left, gravity, fading) for the whole tally.
+			if is_instance_valid(G.GAME) and is_instance_valid(G.GAME.sparkles):
+				G.GAME.sparkles.set_shake_emitter(hero_sprite)
 	if not tally_done:
 		tally_timer += delta
 		if tally_timer >= 0.16:

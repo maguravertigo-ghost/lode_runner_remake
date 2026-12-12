@@ -202,7 +202,6 @@ func _ready() -> void:
 	options_menu = OptionsMenu_class.new()
 	options_menu.name = "OptionsMenu"
 	Game_Window.add_child(options_menu)
-	options_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	options_menu.back_requested.connect(on_options_back)
 	music.play_menu()
 
@@ -948,6 +947,10 @@ func Operate_with_WIN_LADDER() -> void:
 		return a.y > b.y if a.y != b.y else a.x < b.x
 	)
 	spawn_bonus_item()
+	# All piles are gone: the glint server now sheds sparse dust from the
+	# hero himself - a small trail marks the way to the exit.
+	if is_instance_valid(sparkles):
+		sparkles.set_player_trail(Player_link)
 	victory_music_requested.emit()
 	# ALL_GOLD_GET takes over; the room theme restarts from the beginning
 	# when the jingle ends.
@@ -985,6 +988,8 @@ func update_bonus_item() -> void:
 	effect.position = bonus_item.position
 	gameplay_container().add_child(effect)
 	effect.Body.play("gold_get")
+	# The secret item is worth a gold pickup tune of its own moment.
+	music.play_sfx("get_gold")
 	bonus_item.queue_free()
 	bonus_item = null
 	# The fruit is worth one extra life, capped at 99.
@@ -1024,6 +1029,8 @@ func finish_level_exit() -> void:
 	if level_completed:
 		return
 	level_completed = true
+	if is_instance_valid(sparkles):
+		sparkles.set_player_trail(null)
 	# No melody yet: the room theme fades out with the screen darkening.
 	# The victory melody is keyed to the screen events in start_intermission.
 	music.fade_out_observe()
@@ -1209,6 +1216,8 @@ func finish_intermission() -> void:
 
 # Rebuild the current level from its untouched editor TileMap snapshot.
 func rebuild_level() -> void:
+	if is_instance_valid(sparkles):
+		sparkles.clear_sparks()
 	for counter:Hole_delay_counter_class in HOLES_ARR:
 		counter.free()
 	HOLES_ARR.clear()

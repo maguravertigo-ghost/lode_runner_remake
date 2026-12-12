@@ -1,4 +1,8 @@
-# One drawing/animation service for all gold piles; no per-spark nodes.
+# One drawing/animation service for all gold glints and dust: piles in
+# the room, the player's dust trail after the last pile is gone, and the
+# winner shake-off on the tally screen. No per-spark nodes - pooled
+# spark dictionaries with garbage collection on expiry, so the server
+# lives for the whole game session and simply stops when hidden.
 class_name GoldSparkles
 extends Node2D
 
@@ -6,8 +10,16 @@ const DOT:Texture2D = preload("res://ASSETS/EFFECTS/Golden_dot_B.png")
 const STAR:Texture2D = preload("res://ASSETS/EFFECTS/Tinkle_star.png")
 const RADIUS:float = 6.0
 const FRAME_SECONDS:float = 0.065
+const SHAKE_GRAVITY:float = 130.0
+const SHAKE_LIFT:float = 6.0
 var sources:Array[Dictionary] = []
 var sparks:Array[Dictionary] = []
+# The player dust trail and the winner shake-off emitter; both collect
+# themselves when their node disappears.
+var trail_ref:WeakRef = null
+var trail_timer:float = 0.0
+var shake_ref:WeakRef = null
+var shake_timer:float = 0.0
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -21,7 +33,31 @@ func register_source(source:Node2D) -> void:
 			return
 	sources.append({"source": weakref(source), "timer": randf_range(0.1, 0.7)})
 
+# The hero sheds gold dust once the piles are gone: two glints stay at
+# each spot he passes, forming a short sparse trail behind him.
+func set_player_trail(player:Node2D) -> void:
+	trail_ref = weakref(player) if is_instance_valid(player) else null
+	trail_timer = randf_range(0.1, 0.5)
+
+# Ballistic dust from the winner shake-off animation: thrown up-left
+# like anvil sparks while gravity pulls them down and they fade away.
+func set_shake_emitter(source:Node2D) -> void:
+	shake_ref = weakref(source) if is_instance_valid(source) else null
+	shake_timer = randf_range(0.05, 0.2)
+
+# Drop every source and spark (level rebuild, menu exit).
+func clear_sparks() -> void:
+	sources.clear()
+	sparks.clear()
+	trail_ref = null
+	shake_ref = null
+
 func _process(delta:float) -> void:
+	if not is_visible_in_tree():
+		# Idle at the menu: drop everything instead of holding it.
+		if not sources.is_empty() or not sparks.is_empty() or trail_ref != null or shake_ref != null:
+			clear_sparks()
+		return
 	for i:int in range(sources.size() - 1, -1, -1):
 		var item:Dictionary = sources[i]
 		var source_ref:WeakRef = item.source
@@ -38,15 +74,49 @@ func _process(delta:float) -> void:
 			for kind:int in 2:
 				var angle:float = randf_range(0.0, TAU)
 				var distance:float = RADIUS * sqrt(randf())
-				sparks.append({"source": source_ref, "offset": Vector2(cos(angle), sin(angle)) * distance, "kind": kind, "age": 0.0})
+				sparks.append({"mode": 0, "source": source_ref, "offset": Vector2(cos(angle), sin(angle)) * distance, "kind": kind, "age": 0.0})
+	if trail_ref != null:
+		var player:Node2D = trail_ref.get_ref() as Node2D
+		if not is_instance_valid(player) or player.is_queued_for_deletion():
+			trail_ref = null
+		else:
+			trail_timer -= delta
+			if trail_timer <= 0.0:
+				trail_timer = randf_range(0.35, 0.8)
+				# Same pair as on the piles, but frozen where it spawned.
+				for kind:int in 2:
+					var angle:float = randf_range(0.0, TAU)
+					var distance:float = RADIUS * sqrt(randf())
+					sparks.append({"mode": 1, "pos": player.global_position + Vector2(cos(angle), sin(angle)) * distance, "kind": kind, "age": 0.0})
+	if shake_ref != null:
+		var emitter:Node2D = shake_ref.get_ref() as Node2D
+		if not is_instance_valid(emitter) or emitter.is_queued_for_deletion():
+			shake_ref = null
+		else:
+			shake_timer -= delta
+			if shake_timer <= 0.0:
+				# Four to six sparks a second, up and to the left like
+				# sparks off an anvil, at a random angle in that fan.
+				shake_timer = randf_range(0.16, 0.25)
+				var angle:float = randf_range(PI + 0.25, PI + 1.25)
+				var speed:float = randf_range(30.0, 60.0)
+				sparks.append({"mode": 2, "pos": emitter.global_position + Vector2(randf_range(-3.0, 3.0), -SHAKE_LIFT), "vel": Vector2(cos(angle), sin(angle)) * speed, "kind": randi_range(0, 1), "age": 0.0, "life": randf_range(0.6, 1.0)})
 	for i:int in range(sparks.size() - 1, -1, -1):
 		var spark:Dictionary = sparks[i]
-		var source_ref:WeakRef = spark.source
-		var source:Node2D = source_ref.get_ref() as Node2D
-		if not is_instance_valid(source) or source.is_queued_for_deletion() or not source.is_visible_in_tree():
-			sparks.remove_at(i)
-			continue
 		spark.age += delta
+		var mode:int = spark.get("mode", 0)
+		if mode == 2:
+			spark.pos += spark.vel * delta
+			spark.vel.y += SHAKE_GRAVITY * delta
+			if spark.age >= spark.life:
+				sparks.remove_at(i)
+			continue
+		if mode == 0:
+			var source_ref:WeakRef = spark.source
+			var source:Node2D = source_ref.get_ref() as Node2D
+			if not is_instance_valid(source) or source.is_queued_for_deletion() or not source.is_visible_in_tree():
+				sparks.remove_at(i)
+				continue
 		var count:int = 4 if spark.kind == 0 else 2
 		if spark.age >= count * FRAME_SECONDS:
 			sparks.remove_at(i)
@@ -54,13 +124,24 @@ func _process(delta:float) -> void:
 
 func _draw() -> void:
 	for spark:Dictionary in sparks:
-		var source_ref:WeakRef = spark.source
-		var source:Node2D = source_ref.get_ref() as Node2D
-		if not is_instance_valid(source) or not source.is_visible_in_tree():
-			continue
 		var kind:int = spark.kind
 		var size:int = 13 if kind == 0 else 7
 		var texture:Texture2D = DOT if kind == 0 else STAR
-		var frame:int = int(spark.age / FRAME_SECONDS)
-		var center:Vector2 = to_local(source.global_position) + spark.offset
-		draw_texture_rect_region(texture, Rect2(center - Vector2(size, size) / 2.0, Vector2(size, size)), Rect2(frame * size, 0, size, size))
+		var count:int = 4 if kind == 0 else 2
+		var mode:int = spark.get("mode", 0)
+		var center:Vector2
+		var tint:Color = Color.WHITE
+		if mode == 0:
+			var source_ref:WeakRef = spark.source
+			var source:Node2D = source_ref.get_ref() as Node2D
+			if not is_instance_valid(source) or not source.is_visible_in_tree():
+				continue
+			center = to_local(source.global_position) + spark.offset
+		else:
+			center = to_local(spark.pos)
+			if mode == 2:
+				# Fade out over the last stretch of life.
+				var fade_in:float = spark.life * 0.45
+				tint = Color(1.0, 1.0, 1.0, clampf((spark.life - spark.age) / fade_in, 0.0, 1.0))
+		var frame:int = mini(int(spark.age / FRAME_SECONDS), count - 1)
+		draw_texture_rect_region(texture, Rect2(center - Vector2(size, size) / 2.0, Vector2(size, size)), Rect2(frame * size, 0, size, size), tint)
