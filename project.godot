@@ -27,7 +27,6 @@ Global="*res://SCRIPTS/GLOBAL/Global.gd"
 [display]
 
 window/stretch/mode="canvas_items"
-window/stretch/aspect="keep"
 
 [input]
 
