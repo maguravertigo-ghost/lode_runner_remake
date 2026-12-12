@@ -5,6 +5,7 @@ class_name MainMenu_class
 extends Control
 
 signal start_requested
+signal options_requested
 
 const LOGO_TEXTURE:Texture2D = preload("res://ASSETS/LOGO/LOGO.png")
 const ITEM_LABELS:Array[String] = ["START GAME", "EDITOR MODE", "OPTIONS"]
@@ -13,6 +14,9 @@ const ITEM_COLOR:Color = Color(0.55, 0.55, 0.55)
 var menu_items:Array[PixelFont] = []
 var hiscore_label:PixelFont
 var selection:int = 0
+# Locks out menu input right after the options overlay closes, so the
+# same START press cannot confirm a menu item in the same frame.
+var input_lock:float = 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -92,6 +96,11 @@ func _update_labels() -> void:
 func _process(_delta:float) -> void:
 	if not visible:
 		return
+	if is_instance_valid(G.GAME) and is_instance_valid(G.GAME.options_menu) and G.GAME.options_menu.visible:
+		return
+	if input_lock > 0.0:
+		input_lock -= _delta
+		return
 	if Input.is_action_just_pressed("up") or Input.is_action_just_pressed("ui_up"):
 		selection = (selection + ITEM_LABELS.size() - 1) % ITEM_LABELS.size()
 		_update_labels()
@@ -102,6 +111,8 @@ func _process(_delta:float) -> void:
 		confirm_selection()
 
 func confirm_selection() -> void:
-	# Only START GAME works for now; EDITOR MODE and OPTIONS are placeholders.
+	# Only START GAME works for now; EDITOR MODE is a placeholder.
 	if selection == 0:
 		start_requested.emit()
+	elif selection == 2:
+		options_requested.emit()

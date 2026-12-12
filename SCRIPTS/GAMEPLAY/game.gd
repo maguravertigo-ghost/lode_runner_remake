@@ -62,6 +62,14 @@ var select_leaving:bool = false
 # Music streams (ASSETS/SOUND/MELODY) and the pause menu (PAUSE / EXIT).
 var music:Music_class = null
 var pause_menu:PauseMenu_class = null
+var options_menu:OptionsMenu_class = null
+# True when OPTIONS was opened from the pause menu; BACK must return
+# there instead of to the main menu.
+var options_from_pause:bool = false
+# Guards the same-frame double-consumption of the START key: opening the
+# pause menu and resuming with one press would otherwise re-open the
+# menu in the very next _process pass of Controls_HUD.
+var pause_input_lock:float = 0.0
 var pause_leaving:bool = false
 
 var GRID:Array[PackedInt32Array] = []
@@ -177,6 +185,7 @@ func _ready() -> void:
 	Game_Window.add_child(menu)
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.start_requested.connect(start_game_from_menu)
+	menu.options_requested.connect(on_menu_options)
 	menu_active = true
 	set_game_layers_visible(false)
 	music = Music_class.new()
@@ -189,9 +198,17 @@ func _ready() -> void:
 	pause_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	pause_menu.resume_requested.connect(on_pause_resume)
 	pause_menu.exit_requested.connect(on_pause_exit)
+	pause_menu.options_requested.connect(on_pause_options)
+	options_menu = OptionsMenu_class.new()
+	options_menu.name = "OptionsMenu"
+	Game_Window.add_child(options_menu)
+	options_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	options_menu.back_requested.connect(on_options_back)
 	music.play_menu()
 
 func _process(delta: float) -> void:
+	if pause_input_lock > 0.0:
+		pause_input_lock -= delta
 	if not gameplay_active:
 		return
 	if check_hero_bot_collision():
@@ -383,10 +400,12 @@ func resolve_bot_deadlocks() -> void:
 			if chain[index] != winner:
 				chain[index].yield_to(winner)
 
-# The pause key opens the pause menu (PAUSE / EXIT); START applies the
-# focused item. EXIT returns to the main menu.
+# The pause key opens the pause menu (PAUSE / OPTIONS / EXIT); START
+# applies the focused item. EXIT returns to the main menu. The input lock
+# stops the same START press from re-opening the menu in the frame it
+# resumes the game.
 func open_pause_menu() -> void:
-	if menu_active or flow_busy or get_tree().paused:
+	if menu_active or flow_busy or get_tree().paused or pause_input_lock > 0.0:
 		return
 	get_tree().paused = true
 	if is_instance_valid(pause_menu):
@@ -394,6 +413,7 @@ func open_pause_menu() -> void:
 
 func on_pause_resume() -> void:
 	get_tree().paused = false
+	pause_input_lock = 0.2
 	if is_instance_valid(pause_menu):
 		pause_menu.hide()
 
@@ -404,6 +424,8 @@ func on_pause_exit() -> void:
 	get_tree().paused = false
 	if is_instance_valid(pause_menu):
 		pause_menu.hide()
+	if is_instance_valid(options_menu):
+		options_menu.hide()
 	gameplay_active = false
 	# Leaving early still counts the run: the same bonus a level clear
 	# would award, so a beaten record shows up in the menu at once.
@@ -420,6 +442,32 @@ func on_pause_exit() -> void:
 	await fade_to(0.0)
 	pause_leaving = false
 	flow_busy = false
+
+# OPTIONS from the pause menu: swap the pause menu for the options
+# overlay; BACK returns to the pause menu.
+func on_pause_options() -> void:
+	if is_instance_valid(pause_menu):
+		pause_menu.hide()
+	options_from_pause = true
+	if is_instance_valid(options_menu):
+		options_menu.open()
+
+# OPTIONS from the main menu; BACK returns to the main menu.
+func on_menu_options() -> void:
+	options_from_pause = false
+	if is_instance_valid(options_menu):
+		options_menu.open()
+
+func on_options_back() -> void:
+	if is_instance_valid(options_menu):
+		options_menu.hide()
+	if options_from_pause:
+		if is_instance_valid(pause_menu):
+			pause_menu.open()
+	elif is_instance_valid(menu):
+		# The same START press that leaves the overlay must not confirm
+		# a main menu item in the very same frame.
+		menu.input_lock = 0.2
 
 # ALL_GOLD_GET holds the room theme; it restarts from the beginning when
 # the jingle is over and the game is still running.

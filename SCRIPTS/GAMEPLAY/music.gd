@@ -33,6 +33,9 @@ var streams:Dictionary = {}
 var sfx_streams:Dictionary = {}
 # Small pool so alternating step sounds never cut each other off.
 var sfx_players:Array[AudioStreamPlayer] = []
+# User volume controls: percentage of full volume (options overlay).
+var music_volume:int = 70
+var sfx_volume:int = 80
 var sfx_cursor:int = 0
 var current_jingle:int = -1
 var menu_repeat:bool = false
@@ -60,6 +63,24 @@ func _ready() -> void:
 		player.name = "Sfx%d" % index
 		add_child(player)
 		sfx_players.append(player)
+	set_music_volume(music_volume)
+	set_sfx_volume(sfx_volume)
+
+# Volume is a percentage (0..100); 0 is silence.
+func set_music_volume(percent:int) -> void:
+	music_volume = clampi(percent, 0, 100)
+	jingle_player.volume_db = _volume_db(music_volume)
+	bg_player.volume_db = _volume_db(music_volume)
+
+func set_sfx_volume(percent:int) -> void:
+	sfx_volume = clampi(percent, 0, 100)
+	for player:AudioStreamPlayer in sfx_players:
+		player.volume_db = _volume_db(sfx_volume)
+
+func _volume_db(percent:int) -> float:
+	if percent <= 0:
+		return -80.0
+	return 20.0 * log(percent / 100.0) / log(10.0)
 
 func _track_name(track:int) -> String:
 	match track:

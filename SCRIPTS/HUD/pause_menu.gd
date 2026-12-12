@@ -4,9 +4,10 @@ class_name PauseMenu_class
 extends Control
 
 signal resume_requested
+signal options_requested
 signal exit_requested
 
-const ITEM_LABELS:Array[String] = ["PAUSE", "EXIT"]
+const ITEM_LABELS:Array[String] = ["PAUSE", "OPTIONS", "EXIT"]
 const ITEM_COLOR:Color = Color(0.55, 0.55, 0.55)
 const OPEN_LOCK_SECONDS:float = 0.2
 
@@ -75,5 +76,7 @@ func _process(delta:float) -> void:
 	elif Input.is_action_just_pressed("pause_game") or Input.is_action_just_pressed("ui_accept"):
 		if selection == 0:
 			resume_requested.emit()
+		elif selection == 1:
+			options_requested.emit()
 		else:
 			exit_requested.emit()
