@@ -1297,6 +1297,9 @@ func start_intermission() -> void:
 	music.play_jingle(Music_class.Track.LEVEL_CLEAR)
 
 func finish_intermission() -> void:
+	# The victory melody owns the tally screen: the fade waits until it
+	# plays out to the end - only then the transition begins.
+	await music.wait_jingle_end(0.0)
 	await fade_to(1.0)
 	var layer:TileMapLayer = CAM_link.get_node("intermission_stage")
 	layer.hide()

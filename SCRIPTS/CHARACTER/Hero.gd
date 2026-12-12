@@ -16,6 +16,14 @@ var shot_cell:Vector2i = Vector2i(-1, -1)
 var death_wait:float = 0.0
 var death_transition_started:bool = false
 
+# Head-support grace: a bot's head that just stepped aside keeps the hero
+# standing for a moment instead of flickering the fall state (the endless
+# bounce bug). Plain ledges skip the grace and drop at once.
+const HEAD_SUPPORT_GRACE:float = 0.3
+var head_support_time:float = 0.0
+# Tracked Y of the falling head being ridden, to follow its real movement.
+var ride_head_y:float = -100000.0
+
 # ------------------------------------------------
 # Ввод с клавиатуры или джойстика
 # ------------------------------------------------
@@ -65,20 +73,43 @@ func _process(delta: float) -> void:
 
 	# A bot's head is a one-way platform. Keep standing on it while it is
 	# under the feet; a falling head carries the hero down like a moving
-	# platform (a ride has no fall state and no fall sounds); when the
-	# support under the feet is gone, gravity returns at once.
+	# platform (a ride has no fall state and no fall sounds). A head that
+	# just stepped aside gets a short grace before gravity returns -
+	# without it shuffling bots under the feet bounce the hero in an
+	# endless fall-land loop. A plain ledge still drops him at once.
 	if state == STATE_IDLE or state == STATE_WALK_FLOOR:
-		if y_offset == 0 and current_cell <= G.Tile.PIT:
+		if current_cell <= G.Tile.PIT:
 			var head_bot:Bot_class = G.GAME.bot_head_at(Vector2i(xi, yi + 1))
-			if head_bot != null and head_bot.state == Character_class.STATE_FALLING and x_dir == 0 and x_offset == 0:
-				y_offset += head_bot.fall_speed
-				if y_offset >= G.Box_W:
-					yi += 1
-					y += G.Box_W
-					y_offset = 0
-					update_cell_info()
-			elif x_offset == 0 and not hero_supported_below():
-				enter_state(STATE_FALLING)
+			var riding:bool = head_bot != null and head_bot.state == Character_class.STATE_FALLING and x_dir == 0 and x_offset == 0
+			# A started ride continues even mid-cell; it only begins while
+			# the hero stands clean on the head.
+			if riding and (ride_head_y > -99999.0 or y_offset == 0):
+				head_support_time = HEAD_SUPPORT_GRACE
+				# Follow the head by exactly the distance it travels:
+				# the bot's fall ticks every other frame, so adding its
+				# fall speed every frame would sink the hero into the head.
+				if ride_head_y > -99999.0:
+					var drop:int = int(head_bot.position.y - ride_head_y)
+					if drop > 0:
+						y_offset += drop
+						if y_offset >= G.Box_W:
+							yi += 1
+							y += G.Box_W
+							y_offset -= G.Box_W
+							update_cell_info()
+						position.y = y + y_offset
+				ride_head_y = head_bot.position.y
+			else:
+				ride_head_y = -100000.0
+				if y_offset == 0:
+					if hero_supported_below():
+						if head_bot != null:
+							head_support_time = HEAD_SUPPORT_GRACE
+					elif x_offset == 0:
+						if head_support_time > 0.0:
+							head_support_time -= delta
+						else:
+							enter_state(STATE_FALLING)
 
 	move(delta)
 	if G.GAME.check_hero_bot_collision():
