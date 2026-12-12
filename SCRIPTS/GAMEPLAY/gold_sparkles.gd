@@ -9,16 +9,20 @@ extends Node2D
 const DOT:Texture2D = preload("res://ASSETS/EFFECTS/Golden_dot_B.png")
 const STAR:Texture2D = preload("res://ASSETS/EFFECTS/Tinkle_star.png")
 const RADIUS:float = 6.0
-# The hero's dust trail spreads twice as wide as a pile and sits behind
-# his movement direction.
+# The hero's dust trail spreads twice as wide as a pile and spawns at
+# his position a few frames back: the wake is behind him while he runs
+# and on him while he stands, whatever the camera does.
 const TRAIL_RADIUS:float = 12.0
-const TRAIL_BACK:float = 8.0
+const TRAIL_HISTORY:int = 12
 # Random spawn offset of the shake-off particles, in pixels.
 const SHAKE_SPREAD:float = 6.0
-# Star field for the level intro: small stars rise past the window.
-const STAR_SPEED_MIN:float = 45.0
-const STAR_SPEED_MAX:float = 120.0
+# Star field for the level intros: small glints (two frames) are far
+# and fast, big glints (four frames) are near and slow. They rise from
+# below the window to above it.
 const STAR_MARGIN:float = 12.0
+const STAR_BIG_CHANCE:float = 0.4
+const STAR_BIG_SPEED:Vector2 = Vector2(30.0, 60.0)
+const STAR_SMALL_SPEED:Vector2 = Vector2(80.0, 140.0)
 const FRAME_SECONDS:float = 0.065
 const SHAKE_GRAVITY:float = 130.0
 const SHAKE_LIFT:float = 6.0
@@ -28,7 +32,7 @@ var sparks:Array[Dictionary] = []
 # themselves when their node disappears.
 var trail_ref:WeakRef = null
 var trail_timer:float = 0.0
-var trail_last_pos:Vector2 = Vector2.ZERO
+var trail_history:Array[Vector2] = []
 var shake_ref:WeakRef = null
 var shake_timer:float = 0.0
 # Star field mode (level intro): stars live in screen coordinates and
@@ -53,8 +57,9 @@ func register_source(source:Node2D) -> void:
 func set_player_trail(player:Node2D) -> void:
 	trail_ref = weakref(player) if is_instance_valid(player) else null
 	trail_timer = randf_range(0.1, 0.5)
+	trail_history.clear()
 	if trail_ref != null:
-		trail_last_pos = player.global_position
+		trail_history.append(player.global_position)
 
 # Ballistic dust from the winner shake-off animation: thrown up-left
 # like anvil sparks while gravity pulls them down and they fade away.
@@ -92,7 +97,11 @@ func set_starfield(active:bool) -> void:
 
 func _make_star(y:float) -> Dictionary:
 	var view:Vector2 = get_viewport_rect().size
-	return {"mode": 3, "pos": Vector2(randf_range(0.05, 0.95) * view.x, y), "speed": randf_range(STAR_SPEED_MIN, STAR_SPEED_MAX), "kind": 1, "age": 0.0}
+	# Big glints drift near the view and slow, small ones are far and
+	# fast - a parallax depth feel.
+	var kind:int = 0 if randf() < STAR_BIG_CHANCE else 1
+	var range_speed:Vector2 = STAR_BIG_SPEED if kind == 0 else STAR_SMALL_SPEED
+	return {"mode": 3, "pos": Vector2(randf_range(0.05, 0.95) * view.x, y), "speed": randf_range(range_speed.x, range_speed.y), "kind": kind, "age": 0.0}
 
 func _process(delta:float) -> void:
 	if not is_visible_in_tree():
@@ -120,28 +129,29 @@ func _process(delta:float) -> void:
 				sparks.append({"mode": 0, "source": source_ref, "offset": Vector2(cos(angle), sin(angle)) * distance, "kind": kind, "age": 0.0})
 	if trail_ref != null:
 		var player:Node2D = trail_ref.get_ref() as Node2D
-		if not is_instance_valid(player) or player.is_queued_for_deletion():
+		if not is_instance_valid(player) or player.is_queued_for_deletion() or not player.is_visible_in_tree():
 			trail_ref = null
 		else:
 			var player_pos:Vector2 = player.global_position
-			var move:Vector2 = player_pos - trail_last_pos
-			trail_last_pos = player_pos
+			trail_history.append(player_pos)
+			if trail_history.size() > TRAIL_HISTORY:
+				trail_history.remove_at(0)
 			trail_timer -= delta
 			if trail_timer <= 0.0:
 				trail_timer = randf_range(0.18, 0.4)
-				# Same pair as on the piles, but frozen where it spawned
-				# and behind the movement direction: the trail trails
-				# the hero even when he turns and runs the other way.
-				var center:Vector2 = player_pos
-				if move.length() > 0.05:
-					center -= move.normalized() * TRAIL_BACK
+				# Same pair as on the piles, frozen where it spawned -
+				# at the hero's position a few frames back, so the pair
+				# finishes its animation in his wake: behind him while
+				# he runs, on him while he stands, whatever the camera
+				# does.
+				var center:Vector2 = trail_history[0]
 				for kind:int in 2:
 					var angle:float = randf_range(0.0, TAU)
 					var distance:float = TRAIL_RADIUS * sqrt(randf())
 					sparks.append({"mode": 1, "pos": center + Vector2(cos(angle), sin(angle)) * distance, "kind": kind, "age": 0.0})
 	if shake_ref != null:
 		var emitter:Node2D = shake_ref.get_ref() as Node2D
-		if not is_instance_valid(emitter) or emitter.is_queued_for_deletion():
+		if not is_instance_valid(emitter) or emitter.is_queued_for_deletion() or not emitter.is_visible_in_tree():
 			shake_ref = null
 		else:
 			shake_timer -= delta
@@ -213,5 +223,10 @@ func _draw() -> void:
 				# Fade out over the last stretch of life.
 				var fade_in:float = spark.life * 0.45
 				tint = Color(1.0, 1.0, 1.0, clampf((spark.life - spark.age) / fade_in, 0.0, 1.0))
-		var frame:int = mini(int(spark.age / FRAME_SECONDS), count - 1)
+		var frame:int
+		if mode == 3:
+			# Stars loop their two/four frame glint while flying.
+			frame = int(spark.age / FRAME_SECONDS) % count
+		else:
+			frame = mini(int(spark.age / FRAME_SECONDS), count - 1)
 		draw_texture_rect_region(texture, Rect2(center - Vector2(size, size) / 2.0, Vector2(size, size)), Rect2(frame * size, 0, size, size), tint)

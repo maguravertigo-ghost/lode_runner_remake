@@ -670,7 +670,12 @@ func set_game_layers_visible(shown:bool) -> void:
 		level_objects.hide()
 		pixel_font.hide()
 	if is_instance_valid(sparkles):
-		sparkles.visible = shown
+		# The sparkle server draws by its own checks (sources and
+		# emitters must be visible in tree), so it can stay alive over
+		# hidden gameplay layers - the star field needs that. Dropping
+		# the layers just stops the server cold.
+		if not shown and not sparkles.starfield:
+			sparkles.clear_sparks()
 	# The touch buttons overlay stays hidden everywhere for now.
 	if is_instance_valid(CAM_link) and is_instance_valid(CAM_link.CONTROLS):
 		CAM_link.CONTROLS.visible = false
@@ -1076,6 +1081,10 @@ func start_level_select() -> void:
 	select_screen.setup(LEVEL, score_footer_text())
 	select_screen.change_requested.connect(on_select_level_change)
 	select_screen.start_requested.connect(on_select_level_start)
+	# The star field is the background of the level select; it is
+	# already flying when the fade reveals the screen.
+	if is_instance_valid(sparkles):
+		sparkles.set_starfield(true)
 	await fade_to(0.0)
 
 func on_select_level_change(step:int) -> void:
@@ -1100,6 +1109,9 @@ func on_select_level_start() -> void:
 	# ends does the transition to the room begin.
 	await music.wait_jingle_end(1.2)
 	await fade_to(1.0)
+	# Screen is black: drop the star field before the room appears.
+	if is_instance_valid(sparkles):
+		sparkles.set_starfield(false)
 	if is_instance_valid(select_screen):
 		select_screen.queue_free()
 		select_screen = null
@@ -1348,6 +1360,9 @@ func finish_hero_death() -> void:
 	var score_footer:PixelFont = make_score_footer()
 	Game_Window.add_child(score_footer)
 	score_footer.set_text(score_footer_text(), Color.WHITE)
+	# The lost-life intro flies stars too - already in flight at reveal.
+	if is_instance_valid(sparkles):
+		sparkles.set_starfield(true)
 	await fade_to(0.0)
 	# LOST_LIFE (from the death) -> silence -> level intro melody. The
 	# screen waits for the jingle; 2s stands in while there is no audio.
@@ -1356,6 +1371,9 @@ func finish_hero_death() -> void:
 	music.play_jingle(Music_class.Track.INTERMISSION)
 	await music.wait_jingle_end(2.0)
 	await fade_to(1.0)
+	# Black again: the star field gives the screen back to the room.
+	if is_instance_valid(sparkles):
+		sparkles.set_starfield(false)
 	life_screen.queue_free()
 	score_footer.queue_free()
 	rebuild_level()
