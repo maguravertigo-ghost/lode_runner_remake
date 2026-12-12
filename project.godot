@@ -29,10 +29,6 @@ Global="*res://SCRIPTS/GLOBAL/Global.gd"
 window/stretch/mode="canvas_items"
 window/stretch/aspect="keep"
 
-[rendering]
-
-environment/defaults/default_clear_color=Color(0, 0, 0, 1)
-
 [input]
 
 left={
@@ -95,3 +91,4 @@ debug_CAM={
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0, 0, 0, 1)
