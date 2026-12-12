@@ -17,8 +17,9 @@ const TRAIL_HISTORY:int = 12
 # Random spawn offset of the shake-off particles, in pixels.
 const SHAKE_SPREAD:float = 6.0
 # Star field for the level intros: the two glint types of the game room
-# - big Golden_dot_B (four frames) and small Tinkle_star (two frames).
-# The small glint's animation runs four times slower than the big one's.
+# - big Golden_dot_B (four frames) and small Tinkle_star - a two-frame
+#   twinkle: visible, then invisible, with a short interval between the
+#   states.
 # The sky keeps a fixed population - four big and six small - and starts
 # fully distributed, as if the effect had been flying for a while.
 const STAR_MARGIN:float = 12.0
@@ -27,7 +28,9 @@ const STAR_SMALL_COUNT:int = 6
 const STAR_BIG_SPEED:Vector2 = Vector2(40.0, 70.0)
 const STAR_SMALL_SPEED:Vector2 = Vector2(65.0, 110.0)
 const STAR_BIG_FRAME:float = 0.11
-const STAR_SMALL_FRAME:float = 0.44
+# The small star twinks on two frames - visible, invisible - switching
+# with a short interval.
+const STAR_SMALL_FRAME:float = 0.11
 const FRAME_SECONDS:float = 0.065
 const SHAKE_GRAVITY:float = 130.0
 const SHAKE_LIFT:float = 6.0
@@ -232,6 +235,9 @@ func _draw() -> void:
 		if mode == 3:
 			# Each star type loops its own glint at its own tempo.
 			frame = int(spark.age / spark.get("anim", FRAME_SECONDS)) % count
+			# The small star's second frame is its invisible blink phase.
+			if kind == 1 and frame == 1:
+				continue
 		else:
 			frame = mini(int(spark.age / FRAME_SECONDS), count - 1)
 		draw_texture_rect_region(texture, Rect2(center - Vector2(size, size) / 2.0, Vector2(size, size)), Rect2(frame * size, 0, size, size), tint)

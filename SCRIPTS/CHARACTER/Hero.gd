@@ -65,21 +65,20 @@ func _process(delta: float) -> void:
 
 	# A bot's head is a one-way platform. Keep standing on it while it is
 	# under the feet; a falling head carries the hero down like a moving
-	# platform (a ride has no fall state and no fall sounds); when the head
-	# steps away, gravity returns at once instead of leaving him hovering.
+	# platform (a ride has no fall state and no fall sounds); when the
+	# support under the feet is gone, gravity returns at once.
 	if state == STATE_IDLE or state == STATE_WALK_FLOOR:
 		if y_offset == 0 and current_cell <= G.Tile.PIT:
 			var head_bot:Bot_class = G.GAME.bot_head_at(Vector2i(xi, yi + 1))
-			if head_bot == null:
-				if x_offset == 0:
-					enter_state(STATE_FALLING)
-			elif head_bot.state == Character_class.STATE_FALLING and x_dir == 0 and x_offset == 0:
+			if head_bot != null and head_bot.state == Character_class.STATE_FALLING and x_dir == 0 and x_offset == 0:
 				y_offset += head_bot.fall_speed
 				if y_offset >= G.Box_W:
 					yi += 1
 					y += G.Box_W
 					y_offset = 0
 					update_cell_info()
+			elif x_offset == 0 and not hero_supported_below():
+				enter_state(STATE_FALLING)
 
 	move(delta)
 	if G.GAME.check_hero_bot_collision():
@@ -105,6 +104,15 @@ func process_death(delta:float) -> void:
 	if death_wait >= 1.5:
 		death_transition_started = true
 		G.GAME.call_deferred("finish_hero_death")
+
+# Normal stand support under the feet: floor, a ladder or win-ladder top,
+# a trapped bot or any live bot's head.
+func hero_supported_below() -> bool:
+	if is_solid_cell(xi, yi + 1):
+		return true
+	if yi + 1 < G.Rows and G.GAME.GRID[yi + 1][xi] >= G.Tile.LADDER:
+		return true
+	return G.GAME.trapped_bot_at(Vector2i(xi, yi + 1)) or G.GAME.bot_head_at(Vector2i(xi, yi + 1)) != null
 
 # A ladder shot is allowed only within four pixels above floor level, with
 # real brick/concrete or the top of a ladder underneath; no digging sideways
