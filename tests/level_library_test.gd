@@ -24,6 +24,8 @@ func _initialize() -> void:
 		if not scanned.is_empty() and not bundled.is_empty():
 			check(scanned.tiles == bundled.tiles, "Screenshot %d must match its shipped level" % number)
 			check(library.valid_level(scanned), "Scanned level %d must validate" % number)
+		if number == 2 and not scanned.is_empty():
+			check(scanned.tiles[3][26] == G.Tile.PIT, "The T-marked transparent brick must import as a false brick (PIT)")
 	var blank:Image = Image.create(16, 16, false, Image.FORMAT_RGBA8)
 	blank.fill(Color.BLACK)
 	check(library.scan_image(blank).is_empty(), "A screenshot with no hero or exit must be rejected")

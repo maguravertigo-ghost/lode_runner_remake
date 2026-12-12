@@ -27,6 +27,8 @@ missing hidden ladders or invalid data are rejected rather than saved as a
 broken level. Images do not reveal objects hidden behind other sprites or
 distinguish visually identical tiles; review imported maps. The partly obscured
 brick at level 2, x=26, y=3 is inferred from its visible pattern (coordinates
-are zero-based). The flat orange block pattern is treated as concrete. Export
+are zero-based). The flat orange block pattern is treated as concrete. A brick
+with a black T cutout is the "transparent" (false) brick - passable like air -
+and imports as `PIT` (1). Export
 presets must include `*.lvl` as non-resource files; if scanning screenshots in
 a build, include those source PNG files too.

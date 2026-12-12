@@ -148,6 +148,9 @@ func scan_image(image:Image) -> Dictionary:
 					var key:String = PALETTE[rgb]
 					counts[key] = counts.get(key, 0) + 1
 			var tile:int = classify_cell(counts)
+			if tile == G.Tile.BRICKS or tile == G.Tile.SOLID:
+				if false_brick_at(image, x, y):
+					tile = G.Tile.PIT
 			if tile == -2:
 				push_warning("Unknown screenshot tile at " + str(Vector2i(x, y)))
 				return {}
@@ -155,6 +158,20 @@ func scan_image(image:Image) -> Dictionary:
 		rows.append(row)
 	var data:Dictionary = {"version": VERSION, "width": width, "height": height, "tiles": rows}
 	return data if valid_level(data) else {}
+
+# A false brick ("transparent" brick) is brick texture with a black T
+# cutout - a wide bar across the top rows and a stem below. The screenshots
+# mark passable bricks this way; a plain brick has no black pixels inside.
+func false_brick_at(image:Image, cell_x:int, cell_y:int) -> bool:
+	var base_x:int = cell_x * CELL_SIZE
+	var base_y:int = cell_y * CELL_SIZE
+	for px:int in range(2, 14):
+		if (image.get_pixel(base_x + px, base_y + 1).to_rgba32() >> 8) != 0x000000:
+			return false
+	for px:int in range(5, 11):
+		if (image.get_pixel(base_x + px, base_y + 8).to_rgba32() >> 8) != 0x000000:
+			return false
+	return true
 
 func classify_cell(counts:Dictionary) -> int:
 	if counts.get("blue", 0) > 0:
