@@ -82,10 +82,14 @@ func _ready() -> void:
 	hide()
 
 func _notification(what:int) -> void:
-	if what == NOTIFICATION_RESIZED:
+	# The resize notification can fire from inside _ready while the panel
+	# anchors are still being set - wait until the labels exist.
+	if what == NOTIFICATION_RESIZED and is_node_ready():
 		_layout()
 
 func _layout() -> void:
+	if state_label == null:
+		return
 	var row_h:float = (size.y - 2.0 * LETTER) / ROW_SLOTS
 	for index:int in labels.size():
 		var slot:int = index if index < 4 else BACK_SLOT
