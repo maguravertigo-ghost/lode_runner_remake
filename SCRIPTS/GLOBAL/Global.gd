@@ -72,12 +72,12 @@ const KEY_CONFIG_PATH:String = "user://key_scheme.cfg"
 # Keys that must never be bound: ESC cancels menus, ALT owns the
 # fullscreen combo, META is the system key, TAB is focus, F1-F12 belong
 # to the OS and overlays.
-func key_is_reserved(keycode:int) -> bool:
+static func key_is_reserved(keycode:int) -> bool:
 	if keycode == 0 or keycode == KEY_ESCAPE or keycode == KEY_ALT or keycode == KEY_META or keycode == KEY_TAB:
 		return true
 	return keycode >= KEY_F1 and keycode <= KEY_F12
 
-func key_display_name(keycode:int, location:int = 0) -> String:
+static func key_display_name(keycode:int, location:int = 0) -> String:
 	if keycode == 0:
 		return "-"
 	var side:String = "R_" if location == 2 else "L_"
@@ -104,7 +104,7 @@ func key_display_name(keycode:int, location:int = 0) -> String:
 	return OS.get_keycode_string(keycode).to_upper()
 
 # Current bindings of the eight actions as {action: {keycode, location}}.
-func key_scheme() -> Dictionary:
+static func key_scheme() -> Dictionary:
 	var result:Dictionary = {}
 	for index:int in KEY_ACTIONS.size():
 		var action:String = KEY_ACTIONS[index]
@@ -120,7 +120,7 @@ func key_scheme() -> Dictionary:
 		result[action] = {"keycode": keycode, "location": location}
 	return result
 
-func key_scheme_apply(scheme:Dictionary) -> void:
+static func key_scheme_apply(scheme:Dictionary) -> void:
 	for action:String in KEY_ACTIONS:
 		if not InputMap.has_action(action):
 			InputMap.add_action(action)
@@ -134,7 +134,7 @@ func key_scheme_apply(scheme:Dictionary) -> void:
 		event.location = int(data.get("location", 0))
 		InputMap.action_add_event(action, event)
 
-func key_scheme_save(scheme:Dictionary) -> void:
+static func key_scheme_save(scheme:Dictionary) -> void:
 	var config:ConfigFile = ConfigFile.new()
 	for action:String in KEY_ACTIONS:
 		var data:Dictionary = scheme.get(action, {})
@@ -142,7 +142,7 @@ func key_scheme_save(scheme:Dictionary) -> void:
 		config.set_value("keys", action + "_loc", int(data.get("location", 0)))
 	config.save(KEY_CONFIG_PATH)
 
-func key_scheme_load() -> void:
+static func key_scheme_load() -> void:
 	var scheme:Dictionary = {}
 	for index:int in KEY_ACTIONS.size():
 		scheme[KEY_ACTIONS[index]] = {"keycode": KEY_DEFAULTS[index], "location": 0}
