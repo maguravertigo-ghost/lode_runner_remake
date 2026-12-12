@@ -19,6 +19,10 @@ config/icon="res://icon.svg"
 
 Global="*res://SCRIPTS/GLOBAL/Global.gd"
 
+[audio]
+
+driver/output_latency=25
+
 [display]
 
 window/stretch/mode="canvas_items"

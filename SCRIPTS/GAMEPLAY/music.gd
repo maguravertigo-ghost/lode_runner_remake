@@ -220,7 +220,7 @@ func play_observe() -> void:
 		bg_fade = null
 	if not streams.has(Track.OBSERVE):
 		return
-	bg_player.volume_db = 0.0
+	bg_player.volume_db = _volume_db(music_volume)
 	bg_player.stream = streams[Track.OBSERVE]
 	bg_player.play()
 
@@ -229,7 +229,7 @@ func stop_observe() -> void:
 		bg_fade.kill()
 		bg_fade = null
 	bg_player.stop()
-	bg_player.volume_db = 0.0
+	bg_player.volume_db = _volume_db(music_volume)
 
 # Used at LEVEL_CLEAR: the background sinks under the exit jingle.
 func fade_out_observe() -> void:
@@ -238,4 +238,4 @@ func fade_out_observe() -> void:
 	bg_fade = create_tween()
 	bg_fade.tween_property(bg_player, "volume_db", -40.0, FADE_SECONDS)
 	bg_fade.tween_callback(bg_player.stop)
-	bg_fade.tween_callback(func() -> void: bg_player.volume_db = 0.0)
+	bg_fade.tween_callback(func() -> void: bg_player.volume_db = _volume_db(music_volume))

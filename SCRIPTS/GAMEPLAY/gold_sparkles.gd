@@ -9,6 +9,10 @@ extends Node2D
 const DOT:Texture2D = preload("res://ASSETS/EFFECTS/Golden_dot_B.png")
 const STAR:Texture2D = preload("res://ASSETS/EFFECTS/Tinkle_star.png")
 const RADIUS:float = 6.0
+# The hero's dust trail spreads twice as wide as a pile.
+const TRAIL_RADIUS:float = 12.0
+# Random spawn offset of the shake-off particles, in pixels.
+const SHAKE_SPREAD:float = 6.0
 const FRAME_SECONDS:float = 0.065
 const SHAKE_GRAVITY:float = 130.0
 const SHAKE_LIFT:float = 6.0
@@ -58,6 +62,7 @@ func _process(delta:float) -> void:
 		if not sources.is_empty() or not sparks.is_empty() or trail_ref != null or shake_ref != null:
 			clear_sparks()
 		return
+	var had_sparks:bool = not sparks.is_empty()
 	for i:int in range(sources.size() - 1, -1, -1):
 		var item:Dictionary = sources[i]
 		var source_ref:WeakRef = item.source
@@ -82,11 +87,13 @@ func _process(delta:float) -> void:
 		else:
 			trail_timer -= delta
 			if trail_timer <= 0.0:
-				trail_timer = randf_range(0.35, 0.8)
-				# Same pair as on the piles, but frozen where it spawned.
+				trail_timer = randf_range(0.18, 0.4)
+				# Same pair as on the piles, but frozen where it spawned
+				# and spread wide so the trail sits behind the hero, not
+				# on him.
 				for kind:int in 2:
 					var angle:float = randf_range(0.0, TAU)
-					var distance:float = RADIUS * sqrt(randf())
+					var distance:float = TRAIL_RADIUS * sqrt(randf())
 					sparks.append({"mode": 1, "pos": player.global_position + Vector2(cos(angle), sin(angle)) * distance, "kind": kind, "age": 0.0})
 	if shake_ref != null:
 		var emitter:Node2D = shake_ref.get_ref() as Node2D
@@ -95,12 +102,15 @@ func _process(delta:float) -> void:
 		else:
 			shake_timer -= delta
 			if shake_timer <= 0.0:
-				# Four to six sparks a second, up and to the left like
-				# sparks off an anvil, at a random angle in that fan.
+				# Four to six sparks a second, thrown up and to the left
+				# over the whole quadrant at random angles, like sparks
+				# off an anvil; the spawn point also wanders a little.
 				shake_timer = randf_range(0.16, 0.25)
-				var angle:float = randf_range(PI + 0.25, PI + 1.25)
-				var speed:float = randf_range(30.0, 60.0)
-				sparks.append({"mode": 2, "pos": emitter.global_position + Vector2(randf_range(-3.0, 3.0), -SHAKE_LIFT), "vel": Vector2(cos(angle), sin(angle)) * speed, "kind": randi_range(0, 1), "age": 0.0, "life": randf_range(0.6, 1.0)})
+				var angle:float = randf_range(PI + 0.05, 1.5 * PI - 0.05)
+				var speed:float = randf_range(25.0, 65.0)
+				var scatter:float = SHAKE_SPREAD * sqrt(randf())
+				var scatter_angle:float = randf_range(0.0, TAU)
+				sparks.append({"mode": 2, "pos": emitter.global_position + Vector2(0.0, -SHAKE_LIFT) + Vector2(cos(scatter_angle), sin(scatter_angle)) * scatter, "vel": Vector2(cos(angle), sin(angle)) * speed, "kind": randi_range(0, 1), "age": 0.0, "life": randf_range(0.6, 1.0)})
 	for i:int in range(sparks.size() - 1, -1, -1):
 		var spark:Dictionary = sparks[i]
 		spark.age += delta
@@ -120,7 +130,9 @@ func _process(delta:float) -> void:
 		var count:int = 4 if spark.kind == 0 else 2
 		if spark.age >= count * FRAME_SECONDS:
 			sparks.remove_at(i)
-	queue_redraw()
+	# Redraw only while something is on screen (or just left it).
+	if had_sparks or not sparks.is_empty():
+		queue_redraw()
 
 func _draw() -> void:
 	for spark:Dictionary in sparks:
