@@ -41,13 +41,20 @@ var trail_history:Array[Vector2] = []
 var shake_ref:WeakRef = null
 var shake_timer:float = 0.0
 # Star field mode (level intro): stars live in screen coordinates and
-# rise from below the window to above it.
+# rise from below the window to above it. The window size is cached and
+# refreshed by the viewport's size_changed signal - no per-frame calls.
 var starfield:bool = false
+var view_size:Vector2 = Vector2(1152, 648)
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	z_as_relative = false
 	z_index = 1100
+	view_size = get_viewport_rect().size
+	get_viewport().size_changed.connect(_on_viewport_resized)
+
+func _on_viewport_resized() -> void:
+	view_size = get_viewport_rect().size
 
 func register_source(source:Node2D) -> void:
 	for item:Dictionary in sources:
@@ -89,11 +96,10 @@ func set_starfield(active:bool) -> void:
 		return
 	starfield = active
 	if active:
-		var view:Vector2 = get_viewport_rect().size
 		for index:int in STAR_BIG_COUNT:
-			sparks.append(_make_star(randf_range(-STAR_MARGIN, view.y + STAR_MARGIN), 0))
+			sparks.append(_make_star(randf_range(-STAR_MARGIN, view_size.y + STAR_MARGIN), 0))
 		for index:int in STAR_SMALL_COUNT:
-			sparks.append(_make_star(randf_range(-STAR_MARGIN, view.y + STAR_MARGIN), 1))
+			sparks.append(_make_star(randf_range(-STAR_MARGIN, view_size.y + STAR_MARGIN), 1))
 	else:
 		for i:int in range(sparks.size() - 1, -1, -1):
 			if sparks[i].get("mode", 0) == 3:
@@ -101,10 +107,9 @@ func set_starfield(active:bool) -> void:
 	queue_redraw()
 
 func _make_star(y:float, kind:int) -> Dictionary:
-	var view:Vector2 = get_viewport_rect().size
 	var range_speed:Vector2 = STAR_BIG_SPEED if kind == 0 else STAR_SMALL_SPEED
 	var anim:float = STAR_BIG_FRAME if kind == 0 else STAR_SMALL_FRAME
-	return {"mode": 3, "pos": Vector2(randf_range(0.05, 0.95) * view.x, y), "speed": randf_range(range_speed.x, range_speed.y), "anim": anim, "kind": kind, "age": 0.0}
+	return {"mode": 3, "pos": Vector2(randf_range(0.05, 0.95) * view_size.x, y), "speed": randf_range(range_speed.x, range_speed.y), "anim": anim, "kind": kind, "age": 0.0}
 
 func _process(delta:float) -> void:
 	if not is_visible_in_tree():
@@ -182,7 +187,7 @@ func _process(delta:float) -> void:
 			spark.pos.y -= spark.speed * delta
 			if spark.pos.y < -STAR_MARGIN:
 				# Fixed population: the star restarts below the view.
-				sparks[i] = _make_star(get_viewport_rect().y + get_viewport_rect().size.y + STAR_MARGIN, spark.kind)
+				sparks[i] = _make_star(view_size.y + STAR_MARGIN, spark.kind)
 			continue
 		if mode == 0:
 			var source_ref:WeakRef = spark.source
@@ -198,6 +203,8 @@ func _process(delta:float) -> void:
 		queue_redraw()
 
 func _draw() -> void:
+	# One transform fetch per frame instead of one per star.
+	var screen_to_local:Transform2D = (get_viewport().get_canvas_transform() * global_transform).affine_inverse()
 	for spark:Dictionary in sparks:
 		var kind:int = spark.kind
 		var size:int = 13 if kind == 0 else 7
@@ -214,7 +221,7 @@ func _draw() -> void:
 			center = to_local(source.global_position) + spark.offset
 		elif mode == 3:
 			# Stars live in screen coordinates, fixed to the window.
-			center = to_local(get_viewport().get_canvas_transform().affine_inverse() * spark.pos)
+			center = screen_to_local * spark.pos
 		else:
 			center = to_local(spark.pos)
 			if mode == 2:

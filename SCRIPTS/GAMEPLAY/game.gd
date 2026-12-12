@@ -1052,6 +1052,19 @@ func fade_to(alpha:float) -> void:
 	tween.tween_property(transition_rect, "color:a", alpha, 0.45)
 	await tween.finished
 
+# Alt+Enter toggles fullscreen anywhere in the game.
+func _unhandled_input(event:InputEvent) -> void:
+	var key:InputEventKey = event as InputEventKey
+	if key != null and key.pressed and not key.echo and key.alt_pressed and (key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER):
+		toggle_fullscreen()
+
+func toggle_fullscreen() -> void:
+	var mode:int = DisplayServer.window_get_mode()
+	if mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+
 # START GAME on the menu: open the interactive stage select. The menu
 # itself is only a visibility-toggled layer of the same scene.
 func start_game_from_menu() -> void:

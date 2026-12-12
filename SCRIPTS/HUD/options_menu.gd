@@ -12,11 +12,11 @@ extends Control
 
 signal back_requested
 
-const ROW_LABELS:Array[String] = ["MUSIC", "SOUNDS", "CONTROLS", "BACK"]
-# Rows occupy five slots; BACK sits in the last one, so an empty slot
+const ROW_LABELS:Array[String] = ["MUSIC", "SOUNDS", "CONTROLS", "FULLSCREEN", "BACK"]
+# Rows occupy six slots; BACK sits in the last one, so an empty slot
 # above it reads as a visual gap.
-const ROW_SLOTS:int = 5
-const BACK_SLOT:int = 4
+const ROW_SLOTS:int = 6
+const BACK_SLOT:int = 5
 const DEFAULT_MUSIC:int = 70
 const DEFAULT_SOUNDS:int = 80
 const BLOCKS:int = 10
@@ -29,7 +29,7 @@ const BLOCK_OFF_FILL:Color = Color(0.22, 0.22, 0.22)
 const OPEN_LOCK_SECONDS:float = 0.2
 
 const WIDTH_RATIO:float = 0.8
-const PANEL_H:float = 130.0
+const PANEL_H:float = 152.0
 const LETTER:float = 10.0
 const BLOCK_W:float = 8.0
 const BLOCK_H:float = 12.0
@@ -40,6 +40,7 @@ var sounds_value:int = DEFAULT_SOUNDS
 var selection:int = 0
 var input_lock:float = 0.0
 var labels:Array[PixelFont] = []
+var state_label:PixelFont
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -66,6 +67,15 @@ func _ready() -> void:
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(label)
 		labels.append(label)
+	# Right-aligned ON/OFF on the FULLSCREEN row, at the sliders' edge.
+	state_label = PixelFont.new()
+	state_label.char_size = Vector2(LETTER, LETTER)
+	state_label.spacing = -1
+	state_label.horizontal_alignment = 1
+	state_label.vertical_alignment = -1
+	state_label.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	state_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(state_label)
 	_layout()
 	_refresh()
 	# Hidden until an OPTIONS item opens it (menu or pause menu).
@@ -78,9 +88,11 @@ func _notification(what:int) -> void:
 func _layout() -> void:
 	var row_h:float = (size.y - 2.0 * LETTER) / ROW_SLOTS
 	for index:int in labels.size():
-		var slot:int = index if index < 3 else BACK_SLOT
+		var slot:int = index if index < 4 else BACK_SLOT
 		labels[index].position = Vector2(LETTER, LETTER + row_h * (slot + 0.5) - LETTER / 2.0)
 		labels[index].size = Vector2(maxf(size.x - 2.0 * LETTER, 1.0), LETTER)
+	state_label.position = Vector2(LETTER, LETTER + row_h * 3.5 - LETTER / 2.0)
+	state_label.size = Vector2(maxf(size.x - 2.0 * LETTER, 1.0), LETTER)
 	queue_redraw()
 
 func open() -> void:
@@ -93,6 +105,11 @@ func open() -> void:
 func _refresh() -> void:
 	for index:int in labels.size():
 		labels[index].set_text(ROW_LABELS[index], Color.WHITE if index == selection else ITEM_COLOR)
+	state_label.set_text("ON" if _is_fullscreen() else "OFF", Color.WHITE if selection == 3 else ITEM_COLOR)
+
+func _is_fullscreen() -> bool:
+	var mode:int = DisplayServer.window_get_mode()
+	return mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
 
 func _draw() -> void:
 	var style:StyleBoxFlat = StyleBoxFlat.new()
@@ -141,12 +158,25 @@ func _process(delta:float) -> void:
 		selection = (selection + 1) % ROW_LABELS.size()
 		_refresh()
 	elif Input.is_action_just_pressed("left") or Input.is_action_just_pressed("ui_left"):
-		_adjust(-BLOCK_STEP)
+		if selection == 3:
+			_toggle_fullscreen()
+		else:
+			_adjust(-BLOCK_STEP)
 	elif Input.is_action_just_pressed("right") or Input.is_action_just_pressed("ui_right"):
-		_adjust(BLOCK_STEP)
+		if selection == 3:
+			_toggle_fullscreen()
+		else:
+			_adjust(BLOCK_STEP)
 	elif Input.is_action_just_pressed("pause_game") or Input.is_action_just_pressed("ui_accept"):
 		if selection == ROW_LABELS.size() - 1:
 			back_requested.emit()
+		elif selection == 3:
+			_toggle_fullscreen()
+
+func _toggle_fullscreen() -> void:
+	if is_instance_valid(G.GAME):
+		G.GAME.toggle_fullscreen()
+	_refresh()
 
 func _adjust(step:int) -> void:
 	if selection == 0:

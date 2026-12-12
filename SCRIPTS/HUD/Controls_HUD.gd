@@ -37,7 +37,7 @@ func _ready() -> void:
 	Hide_ALL_Buttons()
 	var version_label:Label = Label.new()
 	version_label.name = "VersionLabel"
-	version_label.text = "v0.2.38-dev | G: pause | C: paths | N: gold | H: select"
+	version_label.text = "v0.2.39-dev | G: pause | C: paths | N: gold | H: select"
 	VBOX_Container.add_child(version_label)
 	
 	G.GAME.Debug_Window.visible = false
