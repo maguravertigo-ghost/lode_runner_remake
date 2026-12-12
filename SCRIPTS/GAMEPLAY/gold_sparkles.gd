@@ -16,17 +16,18 @@ const TRAIL_RADIUS:float = 12.0
 const TRAIL_HISTORY:int = 12
 # Random spawn offset of the shake-off particles, in pixels.
 const SHAKE_SPREAD:float = 6.0
-# Star field for the level intros: two independent glint types. The
-# small one (two frames) pulses fast and flies fast - the far plane; the
-# big one (four frames) plays its glint a bit slower and drifts slower -
-# the near plane. Neither turns into the other. They rise from below the
-# window to above it.
+# Star field for the level intros: the two glint types of the game room
+# - big Golden_dot_B (four frames) and small Tinkle_star (two frames).
+# The small glint's animation runs four times slower than the big one's.
+# The sky keeps a fixed population - four big and six small - and starts
+# fully distributed, as if the effect had been flying for a while.
 const STAR_MARGIN:float = 12.0
-const STAR_BIG_CHANCE:float = 0.4
+const STAR_BIG_COUNT:int = 4
+const STAR_SMALL_COUNT:int = 6
 const STAR_BIG_SPEED:Vector2 = Vector2(40.0, 70.0)
 const STAR_SMALL_SPEED:Vector2 = Vector2(65.0, 110.0)
 const STAR_BIG_FRAME:float = 0.11
-const STAR_SMALL_FRAME:float = 0.05
+const STAR_SMALL_FRAME:float = 0.44
 const FRAME_SECONDS:float = 0.065
 const SHAKE_GRAVITY:float = 130.0
 const SHAKE_LIFT:float = 6.0
@@ -42,7 +43,6 @@ var shake_timer:float = 0.0
 # Star field mode (level intro): stars live in screen coordinates and
 # rise from below the window to above it.
 var starfield:bool = false
-var star_timer:float = 0.0
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -89,22 +89,19 @@ func set_starfield(active:bool) -> void:
 		return
 	starfield = active
 	if active:
-		star_timer = randf_range(0.1, 0.3)
 		var view:Vector2 = get_viewport_rect().size
-		for index:int in 14:
-			sparks.append(_make_star(randf_range(0.0, view.y)))
+		for index:int in STAR_BIG_COUNT:
+			sparks.append(_make_star(randf_range(-STAR_MARGIN, view.y + STAR_MARGIN), 0))
+		for index:int in STAR_SMALL_COUNT:
+			sparks.append(_make_star(randf_range(-STAR_MARGIN, view.y + STAR_MARGIN), 1))
 	else:
 		for i:int in range(sparks.size() - 1, -1, -1):
 			if sparks[i].get("mode", 0) == 3:
 				sparks.remove_at(i)
 	queue_redraw()
 
-func _make_star(y:float) -> Dictionary:
+func _make_star(y:float, kind:int) -> Dictionary:
 	var view:Vector2 = get_viewport_rect().size
-	# Each type keeps its own animation tempo and speed: the small one
-	# flickers and flies faster (the far plane), the big one glints and
-	# drifts slower (the near plane).
-	var kind:int = 0 if randf() < STAR_BIG_CHANCE else 1
 	var range_speed:Vector2 = STAR_BIG_SPEED if kind == 0 else STAR_SMALL_SPEED
 	var anim:float = STAR_BIG_FRAME if kind == 0 else STAR_SMALL_FRAME
 	return {"mode": 3, "pos": Vector2(randf_range(0.05, 0.95) * view.x, y), "speed": randf_range(range_speed.x, range_speed.y), "anim": anim, "kind": kind, "age": 0.0}
@@ -171,12 +168,6 @@ func _process(delta:float) -> void:
 				var scatter:float = SHAKE_SPREAD * sqrt(randf())
 				var scatter_angle:float = randf_range(0.0, TAU)
 				sparks.append({"mode": 2, "pos": emitter.global_position + Vector2(0.0, -SHAKE_LIFT) + Vector2(cos(scatter_angle), sin(scatter_angle)) * scatter, "vel": Vector2(cos(angle), sin(angle)) * speed, "kind": randi_range(0, 1), "age": 0.0, "life": randf_range(0.6, 1.0)})
-	if starfield:
-		star_timer -= delta
-		if star_timer <= 0.0:
-			star_timer = randf_range(0.1, 0.3)
-			var view:Vector2 = get_viewport_rect().size
-			sparks.append(_make_star(view.y + STAR_MARGIN))
 	for i:int in range(sparks.size() - 1, -1, -1):
 		var spark:Dictionary = sparks[i]
 		spark.age += delta
@@ -190,7 +181,8 @@ func _process(delta:float) -> void:
 		if mode == 3:
 			spark.pos.y -= spark.speed * delta
 			if spark.pos.y < -STAR_MARGIN:
-				sparks.remove_at(i)
+				# Fixed population: the star restarts below the view.
+				sparks[i] = _make_star(get_viewport_rect().y + get_viewport_rect().size.y + STAR_MARGIN, spark.kind)
 			continue
 		if mode == 0:
 			var source_ref:WeakRef = spark.source

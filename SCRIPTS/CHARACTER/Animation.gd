@@ -33,14 +33,16 @@ var anim_playhead:float = 0
 
 var anim_step:float = 1.0 # const
 
-# Footstep sounds: a walk cycle fires A when frame 0 appears and B on
-# frame 2 - step, step, A-B in a loop, locked to the animation. A second
-# trigger inside the same footfall window (state churn between cells, or
-# two frames passing at once) is dropped, so the A-B-A-B divisions stay
-# even.
+# Footstep sounds fire like synth keys on an even time grid: A, rest, B,
+# rest - one footfall every two animation frames (frame 0 = A, frame 2 =
+# B). The grid runs on time, so uneven frame deltas cannot wobble the
+# intervals, and the gap guard drops extra triggers from state churn so
+# key spam cannot stack sounds.
 var footstep_sfx:bool = false
 const STEP_MIN_GAP_MS:int = 70
 var last_step_ms:int = -1000
+var step_grid:float = 0.0
+var step_side:int = 0
 const FOOTSTEP_SURFACES:Dictionary = {
 	&"walk_floor": "step",
 	&"walk_ladder": "ladder",
@@ -58,7 +60,6 @@ func process(delta: float) -> void:
 	# Сколько целых кадров прошло?
 	var frames_to_advance = floor(anim_time)
 	if frames_to_advance > 0:
-		var previous_frame:int = frame
 		frame += frames_to_advance
 		anim_time -= frames_to_advance   # сохраняем остаток
 		# Проверка границ
@@ -70,7 +71,7 @@ func process(delta: float) -> void:
 				# Зацикливание: остаток от разницы, чтобы не терять кадры
 				var range_len = final_frame - start_frame + 1
 				frame = start_frame + (frame - start_frame) % range_len
-		_fire_footsteps(previous_frame, frames_to_advance)
+	_process_footsteps(delta)
 
 func ADD_Anim_Layer(param_anim_name:StringName, MIN_frame:float, MAX_frame:float, base_anim_speed:float, is_one_shot:bool = false) -> void:
 	var new_Anim_Layer:Animation_Layer_class = Animation_Layer_class.new()
@@ -108,22 +109,25 @@ func switch(param_anim_name: StringName) -> void:
 		Body_link.play(_visual_animation())
 		Body_link.stop()
 		Body_link.set_frame_and_progress(start_frame, 0.0)
-	# The starting pose is a footfall too: a walk begins with a step.
-	_fire_footsteps(start_frame - 1, 1)
+	# The starting pose is a footfall too: A right away, then the grid.
+	step_grid = 0.0
+	step_side = 0
+	if footstep_sfx and FOOTSTEP_SURFACES.has(active_animation):
+		_play_step(FOOTSTEP_SURFACES[active_animation] + "_A")
+		step_side = 1
 
-# Walk cycles sound once per footfall: A on frame 0, B on frame 2. The
-# check follows every frame the cycle passed through, even after wraps.
-func _fire_footsteps(from_frame:int, steps:int) -> void:
-	if not footstep_sfx or steps <= 0 or not FOOTSTEP_SURFACES.has(active_animation):
+# Even footfall grid: one trigger every two animation frames, A and B
+# alternating - equal intervals no matter how uneven the frame deltas
+# are. Skips while the animation is paused or has no step surface.
+func _process_footsteps(delta:float) -> void:
+	if not footstep_sfx or anim_speed <= 0.0 or not FOOTSTEP_SURFACES.has(active_animation):
 		return
-	var surface:String = FOOTSTEP_SURFACES[active_animation]
-	var range_len:int = final_frame - start_frame + 1
-	for step:int in range(1, steps + 1):
-		var reached:int = start_frame + posmod(from_frame - start_frame + step, range_len)
-		if reached == 0:
-			_play_step(surface + "_A")
-		elif reached == 2:
-			_play_step(surface + "_B")
+	var interval:float = 2.0 / anim_speed
+	step_grid += delta
+	while step_grid >= interval:
+		step_grid -= interval
+		_play_step(FOOTSTEP_SURFACES[active_animation] + ("_A" if step_side == 0 else "_B"))
+		step_side = 1 - step_side
 
 func _play_step(sound_name:String) -> void:
 	var now:int = Time.get_ticks_msec()
