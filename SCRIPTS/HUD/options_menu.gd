@@ -2,21 +2,23 @@
 ## of the game view width, white outline, crisp pixel edges (no
 ## anti-aliasing). The margin is one letter wide/high. Rows are
 ## left-aligned labels at the inner margin - MUSIC / SOUNDS / CONTROLS /
-## (empty gap) / BACK - and each slider is ten vertically stretched
-## rectangles right-aligned to the inner margin, filled white up to the
-## value, empty (dark grey inside, white outline) above it. MUSIC starts
-## at 70, SOUNDS at 80, CONTROLS is a placeholder. Up/down pick a row,
-## left/right move a slider by ten percent, START on BACK returns.
+## FULLSCREEN / HELP / (empty gap) / BACK - and each slider is ten
+## vertically stretched rectangles right-aligned to the inner margin,
+## filled white up to the value, empty (dark grey inside, white outline)
+## above it. MUSIC starts at 70, SOUNDS at 80, CONTROLS opens the key
+## setup clone, HELP opens the bindings list, BACK returns.
 class_name OptionsMenu_class
 extends Control
 
 signal back_requested
+signal controls_requested
+signal help_requested
 
-const ROW_LABELS:Array[String] = ["MUSIC", "SOUNDS", "CONTROLS", "FULLSCREEN", "BACK"]
-# Rows occupy six slots; BACK sits in the last one, so an empty slot
+const ROW_LABELS:Array[String] = ["MUSIC", "SOUNDS", "CONTROLS", "FULLSCREEN", "HELP", "BACK"]
+# Rows occupy seven slots; BACK sits in the last one, so an empty slot
 # above it reads as a visual gap.
-const ROW_SLOTS:int = 6
-const BACK_SLOT:int = 5
+const ROW_SLOTS:int = 7
+const BACK_SLOT:int = 6
 const DEFAULT_MUSIC:int = 70
 const DEFAULT_SOUNDS:int = 80
 const BLOCKS:int = 10
@@ -39,6 +41,9 @@ var music_value:int = DEFAULT_MUSIC
 var sounds_value:int = DEFAULT_SOUNDS
 var selection:int = 0
 var input_lock:float = 0.0
+# A modal child (CONTROLS / HELP) floats over this window; its input
+# stays quiet until the modal closes.
+var modal:bool = false
 var labels:Array[PixelFont] = []
 var state_label:PixelFont
 
@@ -92,7 +97,7 @@ func _layout() -> void:
 		return
 	var row_h:float = (size.y - 2.0 * LETTER) / ROW_SLOTS
 	for index:int in labels.size():
-		var slot:int = index if index < 4 else BACK_SLOT
+		var slot:int = index if index < 5 else BACK_SLOT
 		labels[index].position = Vector2(LETTER, LETTER + row_h * (slot + 0.5) - LETTER / 2.0)
 		labels[index].size = Vector2(maxf(size.x - 2.0 * LETTER, 1.0), LETTER)
 	state_label.position = Vector2(LETTER, LETTER + row_h * 3.5 - LETTER / 2.0)
@@ -102,6 +107,7 @@ func _layout() -> void:
 func open() -> void:
 	selection = 0
 	input_lock = OPEN_LOCK_SECONDS
+	modal = false
 	_refresh()
 	queue_redraw()
 	show()
@@ -150,7 +156,7 @@ func _draw_block_outline(rect:Rect2) -> void:
 	draw_rect(Rect2(x1, rect.position.y + 1.0, 1.0, rect.size.y - 2.0), BORDER_COLOR, true)
 
 func _process(delta:float) -> void:
-	if not visible:
+	if not visible or modal:
 		return
 	if input_lock > 0.0:
 		input_lock -= delta
@@ -174,6 +180,10 @@ func _process(delta:float) -> void:
 	elif Input.is_action_just_pressed("pause_game") or Input.is_action_just_pressed("ui_accept"):
 		if selection == ROW_LABELS.size() - 1:
 			back_requested.emit()
+		elif selection == 2:
+			controls_requested.emit()
+		elif selection == 4:
+			help_requested.emit()
 		elif selection == 3:
 			_toggle_fullscreen()
 

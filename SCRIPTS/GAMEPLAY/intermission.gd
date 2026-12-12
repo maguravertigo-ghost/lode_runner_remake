@@ -24,16 +24,18 @@ var placeholder_cells:Dictionary = {}
 # from the bot's height, three cells right of the hero, fading from
 # transparent to full, then bouncing like a ball until it settles.
 const BONUS_GRAVITY:float = 1100.0
-const BONUS_BOUNCE:float = 0.45
+const BONUS_BOUNCE:float = 0.58
 const BONUS_FADE:float = 0.45
-const BONUS_SETTLE:float = 55.0
+const BONUS_SETTLE:float = 45.0
 var bonus_sprite:Sprite2D
 var bonus_drop:bool = false
 var bonus_velocity:float = 0.0
 var bonus_fall_time:float = 0.0
 var bonus_taken:bool = false
 var bonus_frame:int = 0
+var bonus_cell:Vector2i = Vector2i.ZERO
 var floor_y:float = 0.0
+var bonus_label:PixelFont
 
 func begin(layer:TileMapLayer, gold_count:int, bot_count:int, taken:bool = false, frame:int = 0) -> void:
 	# Placeholders in the editor mark positions, not rendered level tiles.
@@ -63,7 +65,6 @@ func begin(layer:TileMapLayer, gold_count:int, bot_count:int, taken:bool = false
 	layer.show()
 	hero_sprite = sprite_from_scene(G.Player_SRC, "walk_ladder")
 	hero_sprite.position = cell_center(hero_cell + Vector2i.LEFT)
-	floor_y = hero_sprite.position.y
 	bonus_taken = taken
 	bonus_frame = frame
 	var ladder_top:int = hero_cell.y
@@ -71,6 +72,12 @@ func begin(layer:TileMapLayer, gold_count:int, bot_count:int, taken:bool = false
 		if cell.x == hero_cell.x - 1 and layer.get_cell_atlas_coords(cell).x == G.Tile.LADDER:
 			ladder_top = mini(ladder_top, cell.y)
 	top_y = cell_center(Vector2i(hero_cell.x - 1, ladder_top - 1)).y
+	# The ladder's top block stands in the brick row the hero celebrates
+	# on. The taken secret item drops onto the top of the third brick to
+	# the right of that block - the hero's floor level, not the screen
+	# bottom.
+	bonus_cell = Vector2i(hero_cell.x - 1 + 3, ladder_top)
+	floor_y = cell_center(Vector2i(bonus_cell.x, ladder_top - 1)).y
 	hero_sprite.play("walk_ladder", 0.55)
 	gold_sprite = sprite_from_scene(G.Object_SRC, "gold")
 	gold_sprite.position = cell_center(gold_cell)
@@ -89,6 +96,11 @@ func begin(layer:TileMapLayer, gold_count:int, bot_count:int, taken:bool = false
 		var label:PixelFont = make_text(Vector2i(10, cell.y), "    0  POINTS")
 		label.hide()
 		rows.append(label)
+	# The fourth score row, under TOTAL, on the same spacing and the same
+	# label column (the start of the three concrete layout blocks). It
+	# appears together with the falling secret item.
+	bonus_label = make_text(Vector2i(10, total_cell.y + 2), "+EXTRA LIFE")
+	bonus_label.hide()
 	totals = [gold_count * 100, bot_count * 100, (gold_count + bot_count) * 100]
 	show_row(0)
 
@@ -159,9 +171,10 @@ func start_bonus_drop() -> void:
 	atlas.atlas = G.GAME.BONUS_ITEM_TEX
 	atlas.region = Rect2(bonus_frame * G.Box_W, 0, G.Box_W, G.Box_W)
 	bonus_sprite.texture = atlas
-	bonus_sprite.position = Vector2(hero_sprite.position.x + 3.0 * G.Box_W, bot_sprite.position.y)
+	bonus_sprite.position = Vector2(cell_center(bonus_cell).x, bot_sprite.position.y)
 	bonus_sprite.modulate.a = 0.0
 	add_child(bonus_sprite)
+	bonus_label.show()
 
 func _process(delta:float) -> void:
 	if not climbed:
