@@ -15,14 +15,14 @@ run/main_scene="uid://c1mtnjheraffw"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 config/icon="res://icon.svg"
 
-[autoload]
-
-Global="*res://SCRIPTS/GLOBAL/Global.gd"
-
 [audio]
 
 driver/output_latency=40
 driver/mix_rate=48000
+
+[autoload]
+
+Global="*res://SCRIPTS/GLOBAL/Global.gd"
 
 [display]
 
