@@ -48,10 +48,6 @@ func _process(_delta: float) -> void:
 	# which also owns the input while the tree is paused.
 	if G.GAME.gameplay_active and not G.GAME.menu_active and not get_tree().paused and not is_instance_valid(G.GAME.game_over_screen) and Input.is_action_just_pressed("pause_game"):
 		G.GAME.open_pause_menu()
-	# RESTART LEVEL starts the room over at once - no life is lost and no
-	# menu interrupts the run.
-	if G.GAME.gameplay_active and not G.GAME.menu_active and not get_tree().paused and not is_instance_valid(G.GAME.game_over_screen) and Input.is_action_just_pressed("restart_level"):
-		G.GAME.restart_level()
 	# Keep releases and presses in sync even while the game is paused.
 	G.FLAGS.LEFT = -1 if Input.is_action_pressed("left") else 0
 	G.FLAGS.RIGHT = 1 if Input.is_action_pressed("right") else 0

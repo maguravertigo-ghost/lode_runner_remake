@@ -64,9 +64,11 @@ func _ready() -> void:
 	key_scheme_load()
 
 # ---- Key scheme (CONTROLS): the eight rebindable game actions ----
-const KEY_ACTIONS:Array[String] = ["left", "right", "up", "down", "shoot_left", "shoot_right", "restart_level", "pause_game"]
+# RESTART LEVEL is the civil menu name of the SELECT button: it
+# self-destructs the hero (the dead state) and restarts the room.
+const KEY_ACTIONS:Array[String] = ["left", "right", "up", "down", "shoot_left", "shoot_right", "select", "pause_game"]
 const KEY_LABELS:Array[String] = ["MOVE LEFT", "MOVE RIGHT", "MOVE UP", "MOVE DOWN", "SHOOT LEFT", "SHOOT RIGHT", "RESTART LEVEL", "START BUTTON"]
-const KEY_DEFAULTS:Array[int] = [KEY_A, KEY_D, KEY_W, KEY_S, KEY_LEFT, KEY_SPACE, KEY_R, KEY_G]
+const KEY_DEFAULTS:Array[int] = [KEY_A, KEY_D, KEY_W, KEY_S, KEY_LEFT, KEY_SPACE, KEY_H, KEY_G]
 const KEY_CONFIG_PATH:String = "user://key_scheme.cfg"
 
 # Keys that must never be bound: ESC cancels menus, ALT owns the

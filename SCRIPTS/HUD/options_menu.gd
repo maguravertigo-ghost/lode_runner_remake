@@ -1,8 +1,8 @@
 ## Options overlay: the window is a grey rounded panel anchored to 80%
 ## of the game view width, white outline, crisp pixel edges (no
 ## anti-aliasing). The margin is one letter wide/high. Rows are
-## left-aligned labels at the inner margin - MUSIC / SOUNDS / CONTROLS /
-## FULLSCREEN / HELP / (empty gap) / BACK - and each slider is ten
+## left-aligned labels at the inner margin - MUSIC / SOUNDS /
+## FULLSCREEN / CONTROLS / HELP / (empty gap) / BACK - and each slider is ten
 ## vertically stretched rectangles right-aligned to the inner margin,
 ## filled white up to the value, empty (dark grey inside, white outline)
 ## above it. MUSIC starts at 70, SOUNDS at 80, CONTROLS opens the key
@@ -14,7 +14,7 @@ signal back_requested
 signal controls_requested
 signal help_requested
 
-const ROW_LABELS:Array[String] = ["MUSIC", "SOUNDS", "CONTROLS", "FULLSCREEN", "HELP", "BACK"]
+const ROW_LABELS:Array[String] = ["MUSIC", "SOUNDS", "FULLSCREEN", "CONTROLS", "HELP", "BACK"]
 # Rows occupy seven slots; BACK sits in the last one, so an empty slot
 # above it reads as a visual gap.
 const ROW_SLOTS:int = 7
@@ -100,7 +100,7 @@ func _layout() -> void:
 		var slot:int = index if index < 5 else BACK_SLOT
 		labels[index].position = Vector2(LETTER, LETTER + row_h * (slot + 0.5) - LETTER / 2.0)
 		labels[index].size = Vector2(maxf(size.x - 2.0 * LETTER, 1.0), LETTER)
-	state_label.position = Vector2(LETTER, LETTER + row_h * 3.5 - LETTER / 2.0)
+	state_label.position = Vector2(LETTER, LETTER + row_h * 2.5 - LETTER / 2.0)
 	state_label.size = Vector2(maxf(size.x - 2.0 * LETTER, 1.0), LETTER)
 	queue_redraw()
 
@@ -115,7 +115,7 @@ func open() -> void:
 func _refresh() -> void:
 	for index:int in labels.size():
 		labels[index].set_text(ROW_LABELS[index], Color.WHITE if index == selection else ITEM_COLOR)
-	state_label.set_text("ON" if _is_fullscreen() else "OFF", Color.WHITE if selection == 3 else ITEM_COLOR)
+	state_label.set_text("ON" if _is_fullscreen() else "OFF", Color.WHITE if selection == 2 else ITEM_COLOR)
 
 func _is_fullscreen() -> bool:
 	var mode:int = DisplayServer.window_get_mode()
@@ -168,12 +168,12 @@ func _process(delta:float) -> void:
 		selection = (selection + 1) % ROW_LABELS.size()
 		_refresh()
 	elif Input.is_action_just_pressed("left") or Input.is_action_just_pressed("ui_left"):
-		if selection == 3:
+		if selection == 2:
 			_toggle_fullscreen()
 		else:
 			_adjust(-BLOCK_STEP)
 	elif Input.is_action_just_pressed("right") or Input.is_action_just_pressed("ui_right"):
-		if selection == 3:
+		if selection == 2:
 			_toggle_fullscreen()
 		else:
 			_adjust(BLOCK_STEP)
@@ -181,11 +181,11 @@ func _process(delta:float) -> void:
 		if selection == ROW_LABELS.size() - 1:
 			back_requested.emit()
 		elif selection == 2:
+			_toggle_fullscreen()
+		elif selection == 3:
 			controls_requested.emit()
 		elif selection == 4:
 			help_requested.emit()
-		elif selection == 3:
-			_toggle_fullscreen()
 
 func _toggle_fullscreen() -> void:
 	if is_instance_valid(G.GAME):

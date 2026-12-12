@@ -516,23 +516,6 @@ func on_help_back() -> void:
 		# The same START press that leaves the list must not pick a row.
 		options_menu.input_lock = 0.2
 
-# RESTART LEVEL key: the room starts over at once - no life is lost and
-# no menu interrupts the run.
-func restart_level() -> void:
-	if flow_busy or not gameplay_active or level_completed or menu_active:
-		return
-	flow_busy = true
-	gameplay_active = false
-	music.stop_observe()
-	await fade_to(1.0)
-	rebuild_level()
-	if is_instance_valid(Player_link):
-		CAM_link.start_position()
-	await fade_to(0.0)
-	music.play_observe()
-	gameplay_active = true
-	flow_busy = false
-
 # ALL_GOLD_GET holds the room theme; it restarts from the beginning when
 # the jingle is over and the game is still running.
 func _on_music_jingle_finished(track:int) -> void:
