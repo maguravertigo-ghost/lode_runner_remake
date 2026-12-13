@@ -46,6 +46,7 @@ var input_lock:float = 0.0
 var modal:bool = false
 var labels:Array[PixelFont] = []
 var state_label:PixelFont
+var hint_label:PixelFont
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -81,6 +82,23 @@ func _ready() -> void:
 	state_label.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	state_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(state_label)
+	# Small navigation hints at the panel's bottom right, right-aligned
+	# inside the frame margin.
+	hint_label = PixelFont.new()
+	hint_label.char_size = Vector2(8, 8)
+	hint_label.spacing = 0
+	hint_label.line_spacing = 2
+	hint_label.horizontal_alignment = 1
+	hint_label.vertical_alignment = 1
+	hint_label.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(hint_label)
+	hint_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hint_label.offset_left = 0.0
+	hint_label.offset_right = -LETTER
+	hint_label.offset_top = 0.0
+	hint_label.offset_bottom = -LETTER
+	hint_label.set_text("up/down - navigation\nleft/right - change value\nstart - change/accept", Color(0.8, 0.8, 0.8))
 	_layout()
 	_refresh()
 	# Hidden until an OPTIONS item opens it (menu or pause menu).

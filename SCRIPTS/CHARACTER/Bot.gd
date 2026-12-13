@@ -626,13 +626,15 @@ func process_bot(delta: float) -> void:
 	# until the visual center is reached before collecting a gold piece.
 	if x_offset == 0 and y_offset == 0 and gold_pocket == 0:
 		G.GAME.GOLD_get(self, Vector2i(xi, yi))
-	# GUARD_DROP_GOLD ticks on cell transitions: the box lands in the cell
-	# being left once the carry countdown runs out.
+	# GUARD_DROP_GOLD ticks on step transitions only - never on free-fall
+	# rows (the original calls it from the walk cases alone), so a box
+	# cannot drop into mid-air while the bot falls off a ledge.
 	if gold_pocket == 1:
 		if gold_last_cell != Vector2i(xi, yi):
-			if gold_last_cell.x >= 0:
-				try_drop_gold(gold_last_cell)
+			var left_cell:Vector2i = gold_last_cell
 			gold_last_cell = Vector2i(xi, yi)
+			if left_cell.x >= 0 and state != STATE_FALLING:
+				try_drop_gold(left_cell)
 	else:
 		gold_last_cell = Vector2i(xi, yi)
 

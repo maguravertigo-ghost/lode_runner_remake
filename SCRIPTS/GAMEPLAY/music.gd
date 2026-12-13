@@ -213,6 +213,23 @@ func _on_jingle_finished() -> void:
 func is_jingle_playing() -> bool:
 	return jingle_player.playing
 
+# Skippable intro: START fades the sounding jingle out and stops it, so a
+# pending wait_jingle_end loop returns at once.
+var jingle_fade:Tween = null
+
+func skip_jingle() -> void:
+	if not jingle_player.playing:
+		return
+	if jingle_fade != null:
+		jingle_fade.kill()
+	jingle_fade = create_tween()
+	jingle_fade.tween_property(jingle_player, "volume_db", -40.0, FADE_SECONDS)
+	jingle_fade.tween_callback(func() -> void:
+		jingle_player.stop()
+		current_jingle = -1
+		jingle_player.volume_db = _volume_db(music_volume)
+		jingle_fade = null)
+
 # Waits until the current jingle ends. With no audio playing (missing
 # files) falls back to `fallback` seconds so flows never hang.
 func wait_jingle_end(fallback:float) -> void:

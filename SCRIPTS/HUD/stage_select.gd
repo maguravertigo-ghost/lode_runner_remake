@@ -10,6 +10,7 @@ var stage_number:int = 1
 var score_text:String = ""
 var stage_label:PixelFont
 var score_label:PixelFont
+var hint_label:PixelFont
 
 # Key auto-repeat with a speed ramp: one step per tap, and while the key is
 # held the steps repeat faster and faster until a reasonable top speed.
@@ -49,6 +50,23 @@ func _ready() -> void:
 	# Same bottom score block/margins as every other overlay.
 	score_label = G.GAME.make_score_footer()
 	add_child(score_label)
+
+	# Small navigation hints at the top right, right-aligned, quiet grey.
+	hint_label = PixelFont.new()
+	hint_label.char_size = Vector2(8, 8)
+	hint_label.spacing = 0
+	hint_label.line_spacing = 2
+	hint_label.horizontal_alignment = 1
+	hint_label.vertical_alignment = -1
+	hint_label.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(hint_label)
+	hint_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hint_label.offset_left = 0.0
+	hint_label.offset_right = -10.0
+	hint_label.offset_top = 10.0
+	hint_label.offset_bottom = 38.0
+	hint_label.set_text("up/down - change level\nhold up/down - speed up\nstart - begin game", Color(0.8, 0.8, 0.8))
 
 	_refresh()
 

@@ -14,12 +14,16 @@ const HINT_COLOR:Color = Color(0.75, 0.75, 0.75)
 const WIDTH_RATIO:float = 0.8
 const PANEL_H:float = 152.0
 const LETTER:float = 10.0
-const ROWS_PER_PAGE:int = 6
+# Five binding rows per page; the sixth row slot holds the static
+# navigation hint instead of scrolling away with the list.
+const ROWS_PER_PAGE:int = 5
+const NAV_HINT:String = "up/down - scroll   start - back"
 const OPEN_LOCK_SECONDS:float = 0.2
 
 var title_label:PixelFont
 var name_labels:Array[PixelFont] = []
 var key_labels:Array[PixelFont] = []
+var hint_label:PixelFont
 var selection:int = 0
 var input_lock:float = 0.0
 
@@ -41,6 +45,21 @@ func _ready() -> void:
 	for row:int in ROWS_PER_PAGE:
 		name_labels.append(_make_label(36.0 + row * 18.0, 0.0, 0.55, -1))
 		key_labels.append(_make_label(36.0 + row * 18.0, 0.55, 1.0, 1))
+	# The nav hint stays put while the binding rows scroll above it.
+	hint_label = PixelFont.new()
+	hint_label.char_size = Vector2(8, 8)
+	hint_label.spacing = 0
+	hint_label.horizontal_alignment = 0
+	hint_label.vertical_alignment = -1
+	hint_label.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(hint_label)
+	hint_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hint_label.offset_left = 0.0
+	hint_label.offset_right = 0.0
+	hint_label.offset_top = 36.0 + ROWS_PER_PAGE * 18.0
+	hint_label.offset_bottom = 36.0 + ROWS_PER_PAGE * 18.0 + 10.0
+	hint_label.set_text(NAV_HINT, Color(0.8, 0.8, 0.8))
 	hide()
 
 func _make_label(y:float, from_ratio:float, to_ratio:float, align:int) -> PixelFont:

@@ -1125,6 +1125,87 @@ func finish_level_exit() -> void:
 func gameplay_container() -> Node:
 	return level_objects if is_instance_valid(level_objects) else G.CAM
 
+# --- Skippable intros (level start / lost life) ----------------------
+# "start - skip" fades in at the top right two seconds after the intro
+# music starts. START fades the music out and makes every pending intro
+# wait return at once, so the flow continues into its usual fade-to-black.
+# The victory tally is never skippable: its melody plays out to the end.
+var intro_hint:PixelFont = null
+var intro_skipped:bool = false
+
+func show_intro_hint() -> void:
+	hide_intro_hint()
+	intro_skipped = false
+	var hint:PixelFont = PixelFont.new()
+	hint.name = "IntroSkipHint"
+	hint.char_size = Vector2(8, 8)
+	hint.spacing = 0
+	hint.line_spacing = 2
+	hint.horizontal_alignment = 1
+	hint.vertical_alignment = -1
+	hint.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint.z_as_relative = false
+	hint.z_index = 4080
+	hint.modulate.a = 0.0
+	Game_Window.add_child(hint)
+	hint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hint.offset_left = 0.0
+	hint.offset_right = -10.0
+	hint.offset_top = 10.0
+	hint.offset_bottom = 28.0
+	hint.set_text("start - skip", Color(0.8, 0.8, 0.8))
+	intro_hint = hint
+	# Invisible for the first two seconds of the music, then fades in.
+	var fade:Tween = create_tween()
+	fade.tween_interval(2.0)
+	fade.tween_property(hint, "modulate:a", 1.0, 0.6)
+
+func hide_intro_hint() -> void:
+	if is_instance_valid(intro_hint):
+		intro_hint.queue_free()
+	intro_hint = null
+
+func _intro_skip_pressed() -> bool:
+	if intro_skipped:
+		return true
+	if Input.is_action_just_pressed("pause_game") or Input.is_action_just_pressed("ui_accept"):
+		intro_skipped = true
+		music.skip_jingle()
+		return true
+	return false
+
+# Like music.wait_jingle_end, but START ends the wait early. Polls per
+# frame so a one-frame press can never slip through.
+func wait_intro_jingle(fallback:float) -> void:
+	if _intro_skip_pressed():
+		return
+	var elapsed:float = 0.0
+	if music.is_jingle_playing():
+		while music.is_jingle_playing() and elapsed < Music_class.WAIT_CAP_SECONDS:
+			await get_tree().process_frame
+			elapsed += get_process_delta_time()
+			if _intro_skip_pressed():
+				return
+		return
+	while elapsed < fallback:
+		await get_tree().process_frame
+		elapsed += get_process_delta_time()
+		if _intro_skip_pressed():
+			return
+
+# The silence gap between the death jingle and the level melody; the
+# same START press skips it together with the melodies around it.
+func wait_intro_gap() -> void:
+	if _intro_skip_pressed():
+		return
+	var elapsed:float = 0.0
+	while elapsed < Music_class.GAP_SECONDS:
+		await get_tree().process_frame
+		elapsed += get_process_delta_time()
+		if _intro_skip_pressed():
+			return
+
 func fade_to(alpha:float) -> void:
 	var tween:Tween = create_tween()
 	tween.tween_property(transition_rect, "color:a", alpha, 0.45)
@@ -1196,10 +1277,12 @@ func on_select_level_start() -> void:
 		return
 	select_leaving = true
 	music.play_jingle(Music_class.Track.INTERMISSION)
+	show_intro_hint()
 	# The stage text stays on screen while the jingle plays; only when it
-	# ends does the transition to the room begin.
-	await music.wait_jingle_end(1.2)
+	# ends - or START skips it - does the transition to the room begin.
+	await wait_intro_jingle(1.2)
 	await fade_to(1.0)
+	hide_intro_hint()
 	# Screen is black: drop the star field before the room appears.
 	if is_instance_valid(sparkles):
 		sparkles.set_starfield(false)
@@ -1244,8 +1327,10 @@ func show_stage_start() -> void:
 		sparkles.set_starfield(true)
 	await fade_to(0.0)
 	music.play_jingle(Music_class.Track.INTERMISSION)
-	await music.wait_jingle_end(1.8)
+	show_intro_hint()
+	await wait_intro_jingle(1.8)
 	await fade_to(1.0)
+	hide_intro_hint()
 	# Screen is black again: drop the star field, back to normal mode.
 	if is_instance_valid(sparkles):
 		sparkles.set_starfield(false)
@@ -1464,11 +1549,15 @@ func finish_hero_death() -> void:
 	await fade_to(0.0)
 	# LOST_LIFE (from the death) -> silence -> level intro melody. The
 	# screen waits for the jingle; 2s stands in while there is no audio.
-	await music.wait_jingle_end(0.0)
-	await music.silence_gap()
-	music.play_jingle(Music_class.Track.INTERMISSION)
-	await music.wait_jingle_end(2.0)
+	# START skips the whole wait, fading the music out first.
+	show_intro_hint()
+	await wait_intro_jingle(0.0)
+	await wait_intro_gap()
+	if not intro_skipped:
+		music.play_jingle(Music_class.Track.INTERMISSION)
+	await wait_intro_jingle(2.0)
 	await fade_to(1.0)
+	hide_intro_hint()
 	# Black again: the star field gives the screen back to the room.
 	if is_instance_valid(sparkles):
 		sparkles.set_starfield(false)

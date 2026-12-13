@@ -245,19 +245,16 @@ func move(delta: float) -> void:
 					if current_cell == G.Tile.LADDER:
 						can_change_state = true
 					else:
-						# A dug hole is walkable: its player must still be
-						# able to grab a real ladder under the feet.
-						if current_cell == G.EMPTY_CELL or current_cell == G.Tile.TRAP:
-							if below_cell == G.Tile.LADDER:
-								can_change_state = true
+						# Any ladder - real or winning - under the feet may
+						# be stepped onto and climbed down from a walkable
+						# cell: air, a dug hole, a false brick (PIT, walked
+						# through like air) or a tube / win-ladder tile.
+						var ladder_below:bool = below_cell == G.Tile.LADDER or below_cell == G.Tile.WIN_LADDER
+						if current_cell == G.EMPTY_CELL or current_cell == G.Tile.TRAP or current_cell == G.Tile.PIT:
+							can_change_state = ladder_below
 						else:
-							if current_cell == G.Tile.TUBE:
-								if below_cell == G.Tile.LADDER:
-									can_change_state = true
-							else:
-								if current_cell == G.Tile.WIN_LADDER:
-									if below_cell == G.Tile.LADDER:
-										can_change_state = true
+							if current_cell == G.Tile.TUBE or current_cell == G.Tile.WIN_LADDER:
+								can_change_state = ladder_below
 					
 					if can_change_state: # LADDER (3), BRICKS (4), SOLID (5) — опора
 						enter_state(STATE_WALK_LADDER)

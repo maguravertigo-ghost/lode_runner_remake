@@ -42,6 +42,24 @@ func _ready() -> void:
 	logo.offset_top = -LOGO_TEXTURE.get_height() / 2.0
 	logo.offset_bottom = LOGO_TEXTURE.get_height() / 2.0
 
+	# Small credit line right under the logo's Broderbund line.
+	var credit:PixelFont = PixelFont.new()
+	credit.name = "CreditLine"
+	credit.char_size = Vector2(8, 8)
+	credit.spacing = 0
+	credit.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	credit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(credit)
+	credit.anchor_left = 0.5
+	credit.anchor_right = 0.5
+	credit.anchor_top = 1.0 / 6.0
+	credit.anchor_bottom = 1.0 / 6.0
+	credit.offset_left = -LOGO_TEXTURE.get_width() / 2.0
+	credit.offset_right = LOGO_TEXTURE.get_width() / 2.0
+	credit.offset_top = LOGO_TEXTURE.get_height() / 2.0 + 2.0
+	credit.offset_bottom = LOGO_TEXTURE.get_height() / 2.0 + 12.0
+	credit.set_text("remake made by segurakaa", Color("CC6600"))
+
 	# Menu block: centered on X, its center on the 2/3 height line
 	# (the middle of the lower two thirds, just below the logo).
 	var block:VBoxContainer = VBoxContainer.new()
