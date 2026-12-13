@@ -83,9 +83,10 @@ var GRID:Array[PackedInt32Array] = []
 var PATH_GRID:Array[PackedInt32Array] = []
 var GOLD_GRID:Array[PackedInt32Array] = []
 
-# Playtest tune: 160 frames +20% - the level-16 gold run needs more time
-# to drop through the dug hole, grab the gold row and climb back out.
-@export var hole_open_seconds:float = 192.0 / 60.0
+# Playtest tune (level-16 gold run): 160 frames base, +20% was not enough
+# to drop through the dug hole, grab the gold row and climb back out;
+# +60% from the base matches the emulator's comfortable timings.
+@export var hole_open_seconds:float = 256.0 / 60.0
 var HOLES_ARR:Array[Hole_delay_counter_class] = []
 # Bricks remain solid until the dissolve animation has finished.
 var dissolving_holes:Dictionary = {}
