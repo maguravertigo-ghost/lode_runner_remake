@@ -8,12 +8,17 @@ const SOURCE_DIR:String = "res://ASSETS/STAGE_ORIGINS"
 const CACHE_DIR:String = "user://levels"
 const VERSION:int = 2
 const CELL_SIZE:int = 16
-const PALETTE:Dictionary = {
-	0x000000: "black", 0xe46018: "orange", 0x8c1800: "dark",
-	0xfc7858: "pink", 0x788084: "gray", 0xfcf8fc: "white",
-	0xfcd884: "goldlight", 0xfcb800: "gold", 0xf4d0b4: "rung",
-	0xfc3800: "red", 0x58f89c: "green", 0x0088fc: "blue", 0xfca048: "skin",
-}
+const UNKNOWN_TILE:int = -2
+# Screenshot cells are identified by four probe pixels - (7,2), (7,11),
+# (2,8) and (13,8) of every 16px cell. Every tile of the reference sheet
+# PROBE_SOURCE (the game tiles redrawn in the screenshot palette, one
+# 16x16 tile per G.Tile id) gives its colours at those points; a cell with
+# the same four colours is that tile. A brick with a black T cutout is the
+# "transparent" (false) brick - passable like air - and is PIT (tile 1);
+# a plain brick differs at the (7,2)/(7,11) probes.
+const PROBE_POINTS:Array = [Vector2i(7, 2), Vector2i(7, 11), Vector2i(2, 8), Vector2i(13, 8)]
+const PROBE_SOURCE:String = SOURCE_DIR + "/tiles_to_search.png"
+var probe_tiles:Array = []
 var cache:Dictionary = {}
 var level_numbers:Array[int] = []
 
@@ -41,18 +46,21 @@ func collect_numbers(directory:String, suffix:String, out:Dictionary) -> void:
 func load_level(number:int) -> Dictionary:
 	if cache.has(number):
 		return cache[number]
-	for directory:String in [CACHE_DIR, LEVEL_DIR]:
+	# Bundled maps win over the user cache: user://levels/ may still hold
+	# scans made by older importers (no false bricks) that would shadow
+	# the fixed data. The cache only fills numbers the bundle lacks.
+	for directory:String in [LEVEL_DIR, CACHE_DIR]:
 		var path:String = directory + "/lvl_%d.lvl" % number
 		if not FileAccess.file_exists(path):
 			continue
 		var file:FileAccess = FileAccess.open(path, FileAccess.READ)
 		if file == null:
 			push_warning("Could not read level: " + path)
-			return {}
+			continue
 		var data:Variant = JSON.parse_string(file.get_as_text())
 		if not valid_level(data):
 			push_warning("Invalid level file: " + path)
-			return {}
+			continue
 		if int(data.get("version", 0)) == 1:
 			# v1 stored only the bottom marker; its old renderer filled the
 			# clear column upwards. Preserve that behavior without the image.
@@ -134,24 +142,14 @@ func scan_image(image:Image) -> Dictionary:
 	var height:int = image.get_height() / CELL_SIZE
 	if width < 1 or height < 1 or width > 200 or height > 200:
 		return {}
+	if not load_probe_tiles():
+		return {}
 	var rows:Array = []
 	for y:int in height:
 		var row:Array[int] = []
 		for x:int in width:
-			var counts:Dictionary = {}
-			for py:int in CELL_SIZE:
-				for px:int in CELL_SIZE:
-					var rgb:int = image.get_pixel(x * CELL_SIZE + px, y * CELL_SIZE + py).to_rgba32() >> 8
-					if not PALETTE.has(rgb):
-						push_warning("Unknown screenshot colour at cell " + str(Vector2i(x, y)))
-						return {}
-					var key:String = PALETTE[rgb]
-					counts[key] = counts.get(key, 0) + 1
-			var tile:int = classify_cell(counts)
-			if tile == G.Tile.BRICKS or tile == G.Tile.SOLID:
-				if false_brick_at(image, x, y):
-					tile = G.Tile.PIT
-			if tile == -2:
+			var tile:int = probe_tile_at(image, x, y)
+			if tile == UNKNOWN_TILE:
 				push_warning("Unknown screenshot tile at " + str(Vector2i(x, y)))
 				return {}
 			row.append(tile)
@@ -159,42 +157,52 @@ func scan_image(image:Image) -> Dictionary:
 	var data:Dictionary = {"version": VERSION, "width": width, "height": height, "tiles": rows}
 	return data if valid_level(data) else {}
 
-# A false brick ("transparent" brick) is brick texture with a black T
-# cutout - a wide bar across the top rows and a stem below. The screenshots
-# mark passable bricks this way; a plain brick has no black pixels inside.
-func false_brick_at(image:Image, cell_x:int, cell_y:int) -> bool:
-	var base_x:int = cell_x * CELL_SIZE
-	var base_y:int = cell_y * CELL_SIZE
-	for px:int in range(2, 14):
-		if (image.get_pixel(base_x + px, base_y + 1).to_rgba32() >> 8) != 0x000000:
+# The reference sheet holds one 16px tile per G.Tile id in the screenshot
+# palette. Exported projects may contain only Godot's imported texture.
+func load_probe_tiles() -> bool:
+	if not probe_tiles.is_empty():
+		return true
+	var image:Image = Image.new()
+	if image.load(PROBE_SOURCE) != OK:
+		if not ResourceLoader.exists(PROBE_SOURCE):
+			push_warning("Missing tile reference: " + PROBE_SOURCE)
 			return false
-	for px:int in range(5, 11):
-		if (image.get_pixel(base_x + px, base_y + 8).to_rgba32() >> 8) != 0x000000:
+		var texture:Texture2D = load(PROBE_SOURCE) as Texture2D
+		if texture == null:
+			push_warning("Cannot load tile reference: " + PROBE_SOURCE)
 			return false
+		image = texture.get_image()
+	var count:int = G.Tile.WIN_LADDER + 1
+	var stride:int = image.get_width() / count
+	if stride < CELL_SIZE or image.get_height() < CELL_SIZE or image.get_width() % count != 0:
+		push_warning("Bad tile reference: " + PROBE_SOURCE)
+		return false
+	probe_tiles = []
+	for tile:int in range(count):
+		var colours:Array[int] = []
+		for point:Vector2i in PROBE_POINTS:
+			colours.append(image.get_pixel(tile * stride + point.x, point.y).to_rgba32() >> 8)
+		probe_tiles.append(colours)
 	return true
 
-func classify_cell(counts:Dictionary) -> int:
-	if counts.get("blue", 0) > 0:
-		return G.Tile.HERO
-	if counts.get("green", 0) > 0:
-		return G.Tile.BOT
-	if counts.get("gold", 0) > 0:
-		return G.Tile.GOLD
-	var orange:int = counts.get("orange", 0)
-	if orange > 0:
-		var dark:int = counts.get("dark", 0)
-		var pink:int = counts.get("pink", 0)
-		return G.Tile.SOLID if float(pink) / float(orange + dark + pink) < 0.11 else G.Tile.BRICKS
-	if counts.get("gray", 0) > 0:
-		var white:int = counts.get("white", 0)
-		if white >= 55:
-			return G.Tile.LADDER
-		if white >= 35:
-			return G.Tile.WIN_LADDER
-		if white >= 10:
-			return G.Tile.TUBE
-		return -2
-	return G.EMPTY_CELL if counts.get("black", 0) == CELL_SIZE * CELL_SIZE else -2
+# Match the four probe colours of a cell against every reference tile.
+func probe_tile_at(image:Image, cell_x:int, cell_y:int) -> int:
+	var base_x:int = cell_x * CELL_SIZE
+	var base_y:int = cell_y * CELL_SIZE
+	var colours:Array[int] = []
+	for point:Vector2i in PROBE_POINTS:
+		colours.append(image.get_pixel(base_x + point.x, base_y + point.y).to_rgba32() >> 8)
+	for tile:int in range(probe_tiles.size()):
+		var hit:bool = true
+		for index:int in range(PROBE_POINTS.size()):
+			if probe_tiles[tile][index] != colours[index]:
+				hit = false
+				break
+		if hit:
+			# Tile 0 is the all-black void: empty and trap cells share its
+			# colours, and .lvl files store empty as EMPTY_CELL.
+			return G.EMPTY_CELL if tile == G.Tile.TRAP else tile
+	return UNKNOWN_TILE
 
 func next_level(current:int) -> int:
 	if level_numbers.is_empty():

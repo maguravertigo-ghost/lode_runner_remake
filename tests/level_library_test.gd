@@ -50,6 +50,26 @@ func _initialize() -> void:
 	check(library.level_numbers.has(1) and library.level_numbers.has(2) and library.level_numbers.has(3), "Three levels must be discoverable")
 	if library.level_numbers == [1, 2, 3]:
 		check(library.next_level(1) == 2 and library.next_level(2) == 3 and library.next_level(3) == 1, "Levels must wrap around")
+	# A stale user cache must never shadow the bundled level files: the
+	# cache may hold scans from importers without false-brick support.
+	var bundled_one:Dictionary = library.load_level(1)
+	var stale_path:String = LevelLibrary.CACHE_DIR + "/lvl_1.lvl"
+	var saved:String = FileAccess.get_file_as_string(stale_path) if FileAccess.file_exists(stale_path) else ""
+	var writer:FileAccess = FileAccess.open(stale_path, FileAccess.WRITE)
+	check(writer != null, "The user cache must be writable")
+	if writer != null:
+		writer.store_string(JSON.stringify({"version": 2, "width": 2, "height": 1, "tiles": [[6, 9]]}))
+		writer.close()
+	var fresh:LevelLibrary = LevelLibrary.new()
+	var priority:Dictionary = fresh.load_level(1)
+	check(not priority.is_empty() and priority.tiles == bundled_one.tiles, "Bundled level must win over a stale user cache")
+	if saved.is_empty():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(stale_path))
+	else:
+		writer = FileAccess.open(stale_path, FileAccess.WRITE)
+		if writer != null:
+			writer.store_string(saved)
+			writer.close()
 	if failures == 0:
 		print("Level library tests passed")
 	quit(1 if failures else 0)
