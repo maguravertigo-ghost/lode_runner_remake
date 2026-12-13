@@ -292,8 +292,10 @@ func begin_hero_death() -> void:
 	gameplay_active = false
 	music.stop_observe()
 	music.play_jingle(Music_class.Track.LOST_LIFE)
-	LIVES = maxi(LIVES - 1, 0)
-	update_hud(LIVES, Player_link.GOLD_collected, GOLD_TOTAL, BOT_TOTAL)
+	# A test run is training - the life is not spent.
+	if not editor_test_mode:
+		LIVES = maxi(LIVES - 1, 0)
+		update_hud(LIVES, Player_link.GOLD_collected, GOLD_TOTAL, BOT_TOTAL)
 	Player_link.begin_death()
 
 func update_bot_path_pool(delta:float) -> void:
@@ -436,6 +438,7 @@ func open_editor() -> void:
 		sparkles.set_starfield(false)
 	if is_instance_valid(menu):
 		menu.hide()
+	menu_active = false
 	level_editor = LevelEditor_class.new()
 	level_editor.name = "LevelEditor"
 	Game_Window.add_child(level_editor)
@@ -461,6 +464,7 @@ func close_editor() -> void:
 	# Restart the menu melody under the black fade so it never cuts
 	# mid-tune; the same START press must not confirm a menu item.
 	music.play_menu()
+	menu_active = true
 	if is_instance_valid(menu):
 		menu.refresh_hiscore()
 		menu.show()
@@ -481,6 +485,7 @@ func editor_start_test(level_data:Dictionary) -> void:
 	rebuild_level()
 	set_game_layers_visible(true)
 	CAM_link.configure_room_bounds()
+	music.stop_menu()
 	if is_instance_valid(Player_link):
 		CAM_link.start_position()
 		music.play_observe()
@@ -490,15 +495,20 @@ func editor_start_test(level_data:Dictionary) -> void:
 	await fade_to(0.0)
 	flow_busy = false
 
-# BACK from the test window: return to the editor's STAGE window.
+# Back to the editor's STAGE window - from the test window's BACK, from a
+# level clear or from the hero's death. A test run is training only: no
+# score, no lives spent, and it never leaks into the normal game flow.
 func editor_end_test() -> void:
-	if flow_busy or not is_instance_valid(level_editor):
+	if not is_instance_valid(level_editor) or not editor_test_mode:
 		return
 	flow_busy = true
 	gameplay_active = false
 	editor_test_mode = false
 	music.stop_observe()
 	await fade_to(1.0)
+	# The menu melody restarts under the black screen - a test run may
+	# have replaced it with the lost-life jingle.
+	music.play_menu()
 	level_objects.hide()
 	level_editor.render_room()
 	level_editor._show_window(LevelEditor_class.Win.STAGE)
@@ -1613,6 +1623,9 @@ func on_game_over_start() -> void:
 
 func finish_hero_death() -> void:
 	if not flow_busy or not is_instance_valid(Player_link) or Player_link.state != Character_class.STATE_DIE:
+		return
+	if editor_test_mode and is_instance_valid(level_editor):
+		editor_end_test()
 		return
 	await fade_to(1.0)
 	pixel_font.hide()

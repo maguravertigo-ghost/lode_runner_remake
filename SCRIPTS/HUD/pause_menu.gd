@@ -12,6 +12,7 @@ const ITEM_COLOR:Color = Color(0.55, 0.55, 0.55)
 const OPEN_LOCK_SECONDS:float = 0.2
 
 var items:Array[PixelFont] = []
+var stage_score_label:PixelFont
 var selection:int = 0
 var input_lock:float = 0.0
 
@@ -43,6 +44,23 @@ func _ready() -> void:
 		item.custom_minimum_size = Vector2(240, 10)
 		block.add_child(item)
 		items.append(item)
+	# Stage and score line on the very bottom row, 8px above the edge, in
+	# the same centered block as the menu items - so the pause screen
+	# always shows which stage is played and the current score.
+	stage_score_label = PixelFont.new()
+	stage_score_label.char_size = Vector2(10, 10)
+	stage_score_label.spacing = -1
+	stage_score_label.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	stage_score_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(stage_score_label)
+	stage_score_label.anchor_left = 0.5
+	stage_score_label.anchor_right = 0.5
+	stage_score_label.anchor_top = 1.0
+	stage_score_label.anchor_bottom = 1.0
+	stage_score_label.offset_left = -120.0
+	stage_score_label.offset_right = 120.0
+	stage_score_label.offset_top = -8.0 - 10.0
+	stage_score_label.offset_bottom = -8.0
 	_refresh()
 	# The pause menu belongs to the game room only: hidden until opened.
 	hide()
@@ -50,6 +68,8 @@ func _ready() -> void:
 func open() -> void:
 	selection = 0
 	input_lock = OPEN_LOCK_SECONDS
+	if is_instance_valid(G.GAME) and is_instance_valid(stage_score_label):
+		stage_score_label.set_text("STAGE %d / SCORE: %s" % [G.GAME.LEVEL, Game_class.score_text(G.GAME.SCORE)], Color.WHITE)
 	_refresh()
 	show()
 

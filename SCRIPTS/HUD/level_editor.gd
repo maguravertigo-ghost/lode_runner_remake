@@ -210,7 +210,27 @@ func _held(action:String) -> bool:
 func _accept_pressed() -> bool:
 	return Input.is_action_just_pressed("pause_game") or Input.is_action_just_pressed("ui_accept")
 
-func _process_menu() -> void:
+func _process_menu(delta:float) -> void:
+	# Stage-number browsing: hold left/right to flip faster and wrap
+	# around through the lowest and highest existing number.
+	if win == Win.STAGE and selectable[selection] == 0 and choose_mode:
+		var left_held:bool = Input.is_action_pressed("left") or Input.is_action_pressed("ui_left")
+		var right_held:bool = Input.is_action_pressed("right") or Input.is_action_pressed("ui_right")
+		if left_held != right_held:
+			var step:int = 1 if right_held else -1
+			if _pressed("left") or _pressed("right"):
+				_change_number(step)
+				num_hold_time = 0.0
+				num_repeat_timer = NUM_REPEAT_DELAY
+				return
+			num_hold_time += delta
+			num_repeat_timer -= delta
+			if num_repeat_timer <= 0.0:
+				_change_number(step)
+				num_repeat_timer = lerpf(NUM_REPEAT_START, NUM_REPEAT_MIN, clampf(num_hold_time / NUM_REPEAT_RAMP, 0.0, 1.0))
+			return
+		num_hold_time = 0.0
+		num_repeat_timer = 0.0
 	if _pressed("up"):
 		selection = (selection + selectable.size() - 1) % selectable.size()
 		_refresh()
@@ -218,10 +238,7 @@ func _process_menu() -> void:
 		selection = (selection + 1) % selectable.size()
 		_refresh()
 	elif _pressed("left") or _pressed("right"):
-		var step:int = 1 if _pressed("right") else -1
-		if win == Win.STAGE and selectable[selection] == 0 and choose_mode:
-			_change_number(step)
-		elif win == Win.CONFIRM:
+		if win == Win.CONFIRM:
 			selection = (selection + 1) % selectable.size()
 			_refresh()
 	elif _accept_pressed():
@@ -299,7 +316,16 @@ func _enter_stage(number:int, as_new:bool) -> void:
 	_show_window(Win.STAGE)
 
 func _change_number(step:int) -> void:
-	stage_number = clampi(stage_number + step, 1, MAX_STAGE_NUMBER)
+	# Wrap around: passing 1 jumps to the highest existing number and
+	# passing the highest jumps back to 1.
+	var highest:int = level_library.next_free_number() - 1
+	if highest < 1:
+		highest = 1
+	stage_number += step
+	if stage_number > highest:
+		stage_number = 1
+	elif stage_number < 1:
+		stage_number = highest
 	var loaded:Dictionary = level_library.load_level_any(stage_number)
 	if loaded.is_empty():
 		data = level_library.empty_level()
