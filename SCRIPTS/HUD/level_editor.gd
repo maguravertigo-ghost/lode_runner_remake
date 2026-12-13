@@ -38,6 +38,12 @@ const CURSOR_BLINK_MSEC:int = 800
 const REPEAT_DELAY:float = 0.3
 const REPEAT_RATE:float = 0.1
 const MAX_STAGE_NUMBER:int = 9999
+# Stage-number ramp: hold left/right to flip faster (same curve as the
+# level select screen: 0.35s first repeat, then 0.22 down to 0.06).
+const NUM_REPEAT_DELAY:float = 0.35
+const NUM_REPEAT_START:float = 0.22
+const NUM_REPEAT_MIN:float = 0.06
+const NUM_REPEAT_RAMP:float = 1.2
 
 # Slot 0 is the eraser; the rest are the .lvl tile values (no TRAP - it
 # is runtime state, never level data).
@@ -51,6 +57,8 @@ var selectable:Array[int] = []
 var input_lock:float = 0.0
 var repeat_timer:float = 0.0
 var repeat_active:bool = false
+var num_hold_time:float = 0.0
+var num_repeat_timer:float = 0.0
 
 var stage_number:int = 1
 var stage_exists:bool = false
@@ -199,7 +207,7 @@ func _process(delta:float) -> void:
 	if win == Win.TEST:
 		_process_test()
 		return
-	_process_menu()
+	_process_menu(delta)
 
 func _pressed(action:String) -> bool:
 	return Input.is_action_just_pressed(action) or Input.is_action_just_pressed("ui_" + action)
