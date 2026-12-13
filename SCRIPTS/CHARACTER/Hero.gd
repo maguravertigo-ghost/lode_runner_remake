@@ -188,8 +188,10 @@ func try_start_shot(shoot_dir:int) -> bool:
 	if G.GAME.GRID[yi][next_xi] >= G.Tile.PIT or G.GAME.GOLD_GRID[yi][next_xi] != 0:
 		return false
 	# For now only the tube's edge digs: the facing cell must be plain air
-	# (no tube, wall or ladder); the brick under that air is the dig target.
-	if tube_shot and G.GAME.GRID[yi][next_xi] != G.EMPTY_CELL:
+	# (no tube, wall or ladder) - an open dug hole reads as air too, so a
+	# second hole can be dug under the first one (level 29's two-hole dig).
+	# The brick under that air is the dig target.
+	if tube_shot and G.GAME.GRID[yi][next_xi] != G.EMPTY_CELL and G.GAME.GRID[yi][next_xi] != G.Tile.TRAP:
 		return false
 	if not G.GAME.Make_Hole_in_the_floor(Vector2i(next_xi, low_yi)):
 		return false

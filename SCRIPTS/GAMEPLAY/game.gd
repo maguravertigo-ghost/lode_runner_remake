@@ -61,6 +61,8 @@ var menu_active:bool = false
 var game_over_screen:GameOverScreen_class = null
 var game_over_leaving:bool = false
 var select_screen:StageSelectScreen_class = null
+var level_editor:LevelEditor_class = null
+var editor_test_mode:bool = false
 var select_leaving:bool = false
 
 # Music streams (ASSETS/SOUND/MELODY) and the pause menu (PAUSE / EXIT).
@@ -422,11 +424,92 @@ func resolve_bot_deadlocks() -> void:
 			if chain[index] != winner:
 				chain[index].yield_to(winner)
 
+# ---- level editor (secret item: SELECT on the stage select screen) ----
+
+func open_editor() -> void:
+	if flow_busy or menu_active or select_leaving or is_instance_valid(level_editor):
+		return
+	select_leaving = true
+	flow_busy = true
+	await fade_to(1.0)
+	if is_instance_valid(sparkles):
+		sparkles.set_starfield(false)
+	if is_instance_valid(select_screen):
+		select_screen.hide()
+	level_editor = LevelEditor_class.new()
+	level_editor.name = "LevelEditor"
+	Game_Window.add_child(level_editor)
+	level_editor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	level_editor.closed.connect(close_editor)
+	level_editor.test_requested.connect(editor_start_test)
+	level_editor.test_exited.connect(editor_end_test)
+	level_editor.open()
+	await fade_to(0.0)
+	select_leaving = false
+	flow_busy = false
+
+func close_editor() -> void:
+	if flow_busy or not is_instance_valid(level_editor):
+		return
+	flow_busy = true
+	await fade_to(1.0)
+	level_editor.queue_free()
+	level_editor = null
+	editor_test_mode = false
+	set_game_layers_visible(false)
+	if is_instance_valid(sparkles):
+		sparkles.set_starfield(true)
+	if is_instance_valid(select_screen):
+		select_screen.show()
+	await fade_to(0.0)
+	flow_busy = false
+
+# TEST STAGE: run the edited map as the game, without the level intro.
+# START over the running test opens the editor's CONTINUE / BACK window.
+func editor_start_test(level_data:Dictionary) -> void:
+	if flow_busy or not is_instance_valid(level_editor):
+		return
+	flow_busy = true
+	editor_test_mode = true
+	await fade_to(1.0)
+	level_editor.hide()
+	install_level_data(level_data)
+	rebuild_level()
+	set_game_layers_visible(true)
+	CAM_link.configure_room_bounds()
+	if is_instance_valid(Player_link):
+		CAM_link.start_position()
+		music.play_observe()
+	else:
+		CAM_link.position = Vector2(CAM_link.L_bound, CAM_link.T_bound)
+	gameplay_active = true
+	await fade_to(0.0)
+	flow_busy = false
+
+# BACK from the test window: return to the editor's STAGE window.
+func editor_end_test() -> void:
+	if flow_busy or not is_instance_valid(level_editor):
+		return
+	flow_busy = true
+	gameplay_active = false
+	editor_test_mode = false
+	music.stop_observe()
+	await fade_to(1.0)
+	level_objects.hide()
+	level_editor.render_room()
+	level_editor._show_window(LevelEditor_class.Win.STAGE)
+	level_editor.show()
+	await fade_to(0.0)
+	flow_busy = false
+
 # The pause key opens the pause menu (PAUSE / OPTIONS / EXIT); START
 # applies the focused item. EXIT returns to the main menu. The input lock
 # stops the same START press from re-opening the menu in the frame it
 # resumes the game.
 func open_pause_menu() -> void:
+	if editor_test_mode and is_instance_valid(level_editor):
+		level_editor.open_test_window()
+		return
 	if menu_active or flow_busy or get_tree().paused or pause_input_lock > 0.0:
 		return
 	get_tree().paused = true
@@ -568,7 +651,11 @@ func bot_stands_on_brick(cell:Vector2i) -> bool:
 # Screenshots contain only the 28x14 playfield. Add the concrete U and one
 # hidden headroom row without modifying the saved level data.
 func install_level(number:int) -> bool:
-	var data:Dictionary = level_library.load_level(number)
+	return install_level_data(level_library.load_level(number))
+
+# Place a level dictionary (any source: file or the editor's memory) into
+# the room tile map and snapshot the original cells for rebuild_level.
+func install_level_data(data:Dictionary) -> bool:
 	if data.is_empty():
 		return false
 	var width:int = int(data.width)
@@ -1253,6 +1340,7 @@ func start_level_select() -> void:
 	select_screen.setup(LEVEL, score_footer_text())
 	select_screen.change_requested.connect(on_select_level_change)
 	select_screen.start_requested.connect(on_select_level_start)
+	select_screen.editor_requested.connect(open_editor)
 	# The star field is the background of the level select; it is
 	# already flying when the fade reveals the screen.
 	if is_instance_valid(sparkles):
@@ -1370,6 +1458,9 @@ func start_camera_intro() -> void:
 
 func start_intermission() -> void:
 	if flow_busy:
+		return
+	if editor_test_mode and is_instance_valid(level_editor):
+		editor_end_test()
 		return
 	flow_busy = true
 	gameplay_active = false

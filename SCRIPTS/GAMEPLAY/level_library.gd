@@ -6,7 +6,10 @@ extends RefCounted
 const LEVEL_DIR:String = "res://LEVELS"
 const SOURCE_DIR:String = "res://ASSETS/STAGE_ORIGINS"
 const CACHE_DIR:String = "user://levels"
-const VERSION:int = 2
+# v3 = level-editor saves. They override the bundled map of the same
+# number (older importer scans are v1/v2 and still lose to the bundle).
+const VERSION:int = 3
+const BUNDLE_MAX_VERSION:int = 2
 const CELL_SIZE:int = 16
 const UNKNOWN_TILE:int = -2
 # Screenshot cells are identified by four probe pixels - (7,2), (7,11),
@@ -46,9 +49,12 @@ func collect_numbers(directory:String, suffix:String, out:Dictionary) -> void:
 func load_level(number:int) -> Dictionary:
 	if cache.has(number):
 		return cache[number]
-	# Bundled maps win over the user cache: user://levels/ may still hold
-	# scans made by older importers (no false bricks) that would shadow
-	# the fixed data. The cache only fills numbers the bundle lacks.
+	# Precedence: an editor save (v3) in the cache overrides the bundled
+	# map; older importer scans (v1/v2) may still sit in the cache and
+	# must not shadow the fixed bundle data - those only fill numbers the
+	# bundle lacks.
+	var bundled:Dictionary = {}
+	var cached:Dictionary = {}
 	for directory:String in [LEVEL_DIR, CACHE_DIR]:
 		var path:String = directory + "/lvl_%d.lvl" % number
 		if not FileAccess.file_exists(path):
@@ -65,8 +71,20 @@ func load_level(number:int) -> Dictionary:
 			# v1 stored only the bottom marker; its old renderer filled the
 			# clear column upwards. Preserve that behavior without the image.
 			data = upgrade_legacy(data)
-		cache[number] = data
-		return data
+		if directory == CACHE_DIR:
+			cached = data
+		else:
+			bundled = data
+	var picked:Dictionary = {}
+	if not cached.is_empty() and int(cached.get("version", 0)) >= VERSION:
+		picked = cached
+	elif not bundled.is_empty():
+		picked = bundled
+	elif not cached.is_empty():
+		picked = cached
+	if not picked.is_empty():
+		cache[number] = picked
+		return picked
 	var source:String = SOURCE_DIR + "/lvl_%d.png" % number
 	var image:Image = Image.new()
 	if image.load(source) != OK:
@@ -93,7 +111,10 @@ func load_level(number:int) -> Dictionary:
 	return data
 
 func valid_level(data:Variant) -> bool:
-	if not data is Dictionary or int(data.get("version", 0)) not in [1, VERSION]:
+	if not data is Dictionary:
+		return false
+	var version:int = int(data.get("version", 0))
+	if version < 1 or version > VERSION:
 		return false
 	var width:int = int(data.get("width", 0))
 	var height:int = int(data.get("height", 0))
@@ -209,3 +230,97 @@ func next_level(current:int) -> int:
 		return current
 	var index:int = level_numbers.find(current)
 	return level_numbers[0] if index < 0 else level_numbers[(index + 1) % level_numbers.size()]
+
+# ---- level editor support ----
+
+# The next auto number for NEW STAGE: one past the highest known level.
+func next_free_number() -> int:
+	refresh()
+	var highest:int = 0
+	for number:int in level_numbers:
+		highest = maxi(highest, number)
+	for number:int in cache:
+		highest = maxi(highest, int(number))
+	return highest + 1
+
+# A blank map in the .lvl shape: one hero slot is up to the player to place.
+func empty_level() -> Dictionary:
+	var rows:Array = []
+	for row:int in 14:
+		var line:Array = []
+		line.resize(28)
+		line.fill(G.EMPTY_CELL)
+		rows.append(line)
+	return {"version": VERSION, "width": 28, "height": 14, "tiles": rows}
+
+# Write the level to the user cache as an editor save (v3).
+func save_level(number:int, data:Dictionary) -> bool:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CACHE_DIR))
+	var out:Dictionary = data.duplicate(true)
+	out["version"] = VERSION
+	var file:FileAccess = FileAccess.open(CACHE_DIR + "/lvl_%d.lvl" % number, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(out))
+	file.close()
+	cache[number] = out
+	return true
+
+# Editor-side load: the saved work in progress may be incomplete (no hero
+# or no exit yet), so only the shape is validated. Same override
+# precedence as load_level: an editor save wins over the bundle.
+func load_level_any(number:int) -> Dictionary:
+	if cache.has(number):
+		var hit:Dictionary = cache[number]
+		if int(hit.get("version", 0)) >= VERSION:
+			return hit
+	var bundled:Dictionary = {}
+	var cached:Dictionary = {}
+	for directory:String in [LEVEL_DIR, CACHE_DIR]:
+		var path:String = directory + "/lvl_%d.lvl" % number
+		if not FileAccess.file_exists(path):
+			continue
+		var file:FileAccess = FileAccess.open(path, FileAccess.READ)
+		if file == null:
+			continue
+		var data:Variant = JSON.parse_string(file.get_as_text())
+		if not valid_level(data):
+			# Version 2 cache scans that fail the playable check (or bundle
+			# files without a hero) still matter to the editor - accept any
+			# shape-valid map here.
+			if not valid_shape(data):
+				continue
+		if int(data.get("version", 0)) == 1:
+			data = upgrade_legacy(data)
+		if directory == CACHE_DIR:
+			cached = data
+		else:
+			bundled = data
+	if not cached.is_empty() and int(cached.get("version", 0)) >= VERSION:
+		return cached
+	if not bundled.is_empty():
+		return bundled
+	return cached
+
+# Dimensions and tile values only - no hero/exit requirements.
+func valid_shape(data:Variant) -> bool:
+	if not data is Dictionary:
+		return false
+	var version:int = int(data.get("version", 0))
+	if version < 1 or version > VERSION:
+		return false
+	var width:int = int(data.get("width", 0))
+	var height:int = int(data.get("height", 0))
+	var rows:Variant = data.get("tiles", null)
+	if width < 1 or height < 1 or width > 200 or height > 200 or not rows is Array or rows.size() != height:
+		return false
+	for row:Variant in rows:
+		if not row is Array or row.size() != width:
+			return false
+		for value:Variant in row:
+			if not (value is int or value is float) or float(value) != float(int(value)):
+				return false
+			var tile:int = int(value)
+			if tile != G.EMPTY_CELL and tile not in [G.Tile.PIT, G.Tile.TUBE, G.Tile.LADDER, G.Tile.BRICKS, G.Tile.SOLID, G.Tile.HERO, G.Tile.BOT, G.Tile.GOLD, G.Tile.WIN_LADDER]:
+				return false
+	return true
