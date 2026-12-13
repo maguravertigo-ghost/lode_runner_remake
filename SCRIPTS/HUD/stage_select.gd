@@ -5,8 +5,6 @@ extends Control
 
 signal change_requested(step:int)
 signal start_requested
-# Secret item: SELECT on this screen opens the level editor.
-signal editor_requested
 
 var stage_number:int = 1
 var score_text:String = ""
@@ -81,9 +79,6 @@ func _process(delta:float) -> void:
 		return
 	if Input.is_action_just_pressed("pause_game") or Input.is_action_just_pressed("ui_accept"):
 		start_requested.emit()
-		return
-	if Input.is_action_just_pressed("select"):
-		editor_requested.emit()
 		return
 	var up_held:bool = Input.is_action_pressed("up") or Input.is_action_pressed("ui_up")
 	var down_held:bool = Input.is_action_pressed("down") or Input.is_action_pressed("ui_down")

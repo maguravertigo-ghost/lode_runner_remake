@@ -197,6 +197,7 @@ func _ready() -> void:
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.start_requested.connect(start_game_from_menu)
 	menu.options_requested.connect(on_menu_options)
+	menu.editor_requested.connect(open_editor)
 	menu_active = true
 	set_game_layers_visible(false)
 	music = Music_class.new()
@@ -424,18 +425,17 @@ func resolve_bot_deadlocks() -> void:
 			if chain[index] != winner:
 				chain[index].yield_to(winner)
 
-# ---- level editor (secret item: SELECT on the stage select screen) ----
+# ---- level editor (EDITOR MODE in the main menu) ----
 
 func open_editor() -> void:
-	if flow_busy or menu_active or select_leaving or is_instance_valid(level_editor):
+	if flow_busy or select_leaving or is_instance_valid(level_editor):
 		return
-	select_leaving = true
 	flow_busy = true
 	await fade_to(1.0)
 	if is_instance_valid(sparkles):
 		sparkles.set_starfield(false)
-	if is_instance_valid(select_screen):
-		select_screen.hide()
+	if is_instance_valid(menu):
+		menu.hide()
 	level_editor = LevelEditor_class.new()
 	level_editor.name = "LevelEditor"
 	Game_Window.add_child(level_editor)
@@ -445,7 +445,6 @@ func open_editor() -> void:
 	level_editor.test_exited.connect(editor_end_test)
 	level_editor.open()
 	await fade_to(0.0)
-	select_leaving = false
 	flow_busy = false
 
 func close_editor() -> void:
@@ -458,9 +457,14 @@ func close_editor() -> void:
 	editor_test_mode = false
 	set_game_layers_visible(false)
 	if is_instance_valid(sparkles):
-		sparkles.set_starfield(true)
-	if is_instance_valid(select_screen):
-		select_screen.show()
+		sparkles.set_starfield(false)
+	# Restart the menu melody under the black fade so it never cuts
+	# mid-tune; the same START press must not confirm a menu item.
+	music.play_menu()
+	if is_instance_valid(menu):
+		menu.refresh_hiscore()
+		menu.show()
+		menu.input_lock = 0.2
 	await fade_to(0.0)
 	flow_busy = false
 
@@ -1340,7 +1344,6 @@ func start_level_select() -> void:
 	select_screen.setup(LEVEL, score_footer_text())
 	select_screen.change_requested.connect(on_select_level_change)
 	select_screen.start_requested.connect(on_select_level_start)
-	select_screen.editor_requested.connect(open_editor)
 	# The star field is the background of the level select; it is
 	# already flying when the fade reveals the screen.
 	if is_instance_valid(sparkles):

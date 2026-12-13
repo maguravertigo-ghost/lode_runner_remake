@@ -6,6 +6,7 @@ extends Control
 
 signal start_requested
 signal options_requested
+signal editor_requested
 
 const LOGO_TEXTURE:Texture2D = preload("res://ASSETS/LOGO/LOGO.png")
 const ITEM_LABELS:Array[String] = ["START GAME", "EDITOR MODE", "OPTIONS"]
@@ -129,8 +130,9 @@ func _process(_delta:float) -> void:
 		confirm_selection()
 
 func confirm_selection() -> void:
-	# Only START GAME works for now; EDITOR MODE is a placeholder.
 	if selection == 0:
 		start_requested.emit()
+	elif selection == 1:
+		editor_requested.emit()
 	elif selection == 2:
 		options_requested.emit()
