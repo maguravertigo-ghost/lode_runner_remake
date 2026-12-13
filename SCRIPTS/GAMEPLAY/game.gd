@@ -904,7 +904,12 @@ func GOLD_get(param_Character:Character_class, param_Index_vec:Vector2i) -> void
 			Operate_with_WIN_LADDER()
 		update_hud(LIVES, hero.GOLD_collected, GOLD_TOTAL, BOT_TOTAL)
 	else:
-		(param_Character as Bot_class).gold_pocket = 1
+		var bot_pickup:Bot_class = param_Character as Bot_class
+		bot_pickup.gold_pocket = 1
+		# The original seeds GUARD_GOLD_TIMER = 0xFF - (tick phase mod 29):
+		# 1..29 cell transitions of carrying before the first drop attempt.
+		bot_pickup.gold_carry_steps = randi_range(1, 29)
+		bot_pickup.gold_last_cell = param_Index_vec
 
 func Make_Hole_in_the_floor(param_Index_vec:Vector2i) -> bool:
 	if dissolving_holes.has(param_Index_vec) or bot_stands_on_brick(param_Index_vec):

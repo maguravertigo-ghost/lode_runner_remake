@@ -155,51 +155,44 @@ static func reach_right(game, guard:Vector2i) -> int:
 		break
 	return r
 
-# DETERMINE_GUARD_MOVE: the direction of one cell step, or ZERO to stand
-# still (no candidate scores below 255 - the authentic trap behaviour).
-static func decide(game, bot) -> Vector2i:
+# All candidate actions ranked exactly as the original would pick them:
+# the same-row chase first, then scored candidates sorted by (score,
+# evaluation order). Extra entries are fallbacks used only when the better
+# action is blocked by another bot (the reservation system can deadlock,
+# while the original simply waited forever).
+static func rank_actions(game, bot) -> Array[Vector2i]:
+	var ranked:Array[Vector2i] = []
 	var guard:Vector2i = Vector2i(bot.xi, bot.yi)
 	var player:Vector2i = player_cell(game)
 	if player.x < 0:
-		return Vector2i.ZERO
+		return ranked
 	var direct:int = same_row_step(game, guard, player)
 	if direct != 0:
-		return Vector2i(direct, 0)
-	var best:int = 255
-	var action:Vector2i = Vector2i.ZERO
-	# Candidate order: current column down, current column up, then the left
-	# reach far-to-inward, then the right reach far-to-inward. Equal scores
-	# keep the earlier candidate (strictly better replaces).
+		ranked.append(Vector2i(direct, 0))
+	var scored:Array[Vector3i] = []
+	var seq:int = 0
 	if guard.y < G.Rows - 1:
 		var below:int = bg_tile(game, guard.x, guard.y + 1)
 		if below != G.Tile.BRICKS and below != G.Tile.SOLID:
 			var down_row:int = find_row_below(game, guard.x, guard.y, player.y)
-			var down_score:int = pseudo_distance(guard, guard.x, down_row, player)
-			if down_score < best:
-				best = down_score
-				action = Vector2i.DOWN
+			scored.append(Vector3i(pseudo_distance(guard, guard.x, down_row, player), seq, 2))
+			seq += 1
 	if guard.y > 0 and bg_tile(game, guard.x, guard.y) == G.Tile.LADDER:
 		var up_row:int = find_row_above(game, guard.x, guard.y, player.y)
-		var up_score:int = pseudo_distance(guard, guard.x, up_row, player)
-		if up_score < best:
-			best = up_score
-			action = Vector2i.UP
+		scored.append(Vector3i(pseudo_distance(guard, guard.x, up_row, player), seq, 1))
+		seq += 1
 	var x:int = reach_left(game, guard)
 	while x < guard.x:
 		if guard.y < G.Rows - 1:
 			var below:int = bg_tile(game, x, guard.y + 1)
 			if below != G.Tile.BRICKS and below != G.Tile.SOLID:
 				var fall_row:int = find_row_below(game, x, guard.y, player.y)
-				var fall_score:int = pseudo_distance(guard, x, fall_row, player)
-				if fall_score < best:
-					best = fall_score
-					action = Vector2i.LEFT
+				scored.append(Vector3i(pseudo_distance(guard, x, fall_row, player), seq, 4))
+				seq += 1
 		if guard.y > 0 and bg_tile(game, x, guard.y) == G.Tile.LADDER:
 			var climb_row:int = find_row_above(game, x, guard.y, player.y)
-			var climb_score:int = pseudo_distance(guard, x, climb_row, player)
-			if climb_score < best:
-				best = climb_score
-				action = Vector2i.LEFT
+			scored.append(Vector3i(pseudo_distance(guard, x, climb_row, player), seq, 4))
+			seq += 1
 		x += 1
 	x = reach_right(game, guard)
 	while x > guard.x:
@@ -207,15 +200,28 @@ static func decide(game, bot) -> Vector2i:
 			var below:int = bg_tile(game, x, guard.y + 1)
 			if below != G.Tile.BRICKS and below != G.Tile.SOLID:
 				var fall_row:int = find_row_below(game, x, guard.y, player.y)
-				var fall_score:int = pseudo_distance(guard, x, fall_row, player)
-				if fall_score < best:
-					best = fall_score
-					action = Vector2i.RIGHT
+				scored.append(Vector3i(pseudo_distance(guard, x, fall_row, player), seq, 3))
+				seq += 1
 		if guard.y > 0 and bg_tile(game, x, guard.y) == G.Tile.LADDER:
 			var climb_row:int = find_row_above(game, x, guard.y, player.y)
-			var climb_score:int = pseudo_distance(guard, x, climb_row, player)
-			if climb_score < best:
-				best = climb_score
-				action = Vector2i.RIGHT
+			scored.append(Vector3i(pseudo_distance(guard, x, climb_row, player), seq, 3))
+			seq += 1
 		x -= 1
-	return action
+	scored.sort_custom(func(a:Vector3i, b:Vector3i) -> bool:
+		if a.x != b.x:
+			return a.x < b.x
+		return a.y < b.y)
+	for entry:Vector3i in scored:
+		# entry.z: 1=up, 2=down, 3=right, 4=left (evaluation slots)
+		var direction:Vector2i = [Vector2i.ZERO, Vector2i.UP, Vector2i.DOWN, Vector2i.RIGHT, Vector2i.LEFT][int(entry.z)]
+		if not ranked.has(direction):
+			ranked.append(direction)
+	return ranked
+
+# DETERMINE_GUARD_MOVE: the direction of one cell step, or ZERO to stand
+# still (no candidate scores below 255 - the authentic trap behaviour).
+static func decide(game, bot) -> Vector2i:
+	var ranked:Array[Vector2i] = rank_actions(game, bot)
+	if ranked.is_empty():
+		return Vector2i.ZERO
+	return ranked[0]

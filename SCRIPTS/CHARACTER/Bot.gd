@@ -7,6 +7,13 @@ var gold_pocket:int = 0
 @export var gold_blink_interval:float = 0.25
 var gold_blink_timer:float = 0.0
 var gold_blink_visible:bool = false
+# Gold carrying (asm GUARD_GOLD_TIMER / GUARD_DROP_GOLD): after pickup the bot
+# carries the box for 1..29 cell transitions (the original seeds the countdown
+# from a free-running mod-29 tick counter), then drops it into the cell he is
+# leaving if that cell is empty - otherwise he keeps it and retries at the
+# next transition. The bot may then pick the box up again.
+var gold_carry_steps:int = 0
+var gold_last_cell:Vector2i = Vector2i(-1, -1)
 
 var is_empty_cell:bool = false
 var waiting_for_bot:bool = false
@@ -451,19 +458,60 @@ func update_ai_direction() -> void:
 	var direction:Vector2i = GuardAI.decide(G.GAME, self)
 	if direction == Vector2i.ZERO:
 		return
-	ai_target_cell = current + direction
+	var target:Vector2i = current + direction
+	# Terrain blocks mean "stop here" in the original (the tower blockade);
+	# only a bot in the way is worth an alternative (see try_detour).
+	if target.y < G.GAME.visible_top_row or target.y >= G.Rows or target.x < 0 or target.x >= G.Columns:
+		return
+	var tile:int = G.GAME.GRID[target.y][target.x]
+	if tile == G.Tile.BRICKS or tile == G.Tile.SOLID:
+		return
+	ai_target_cell = target
 	ai_direction = direction
 
 # The original has no detours: a blocked step is a stand-still until the way
-# clears. Drop the reservation and re-decide on the next tick.
+# clears. Our reservation queue can deadlock instead, so after the wait the
+# next ranked candidates are tried while another bot holds the way; with
+# nothing free the guard simply stands (the authentic trap behaviour).
 func try_detour() -> void:
 	if x_offset != 0 or y_offset != 0:
+		return
+	queue_wait_time = 0.0
+	var current:Vector2i = Vector2i(xi, yi)
+	var candidates:Array[Vector2i] = GuardAI.rank_actions(G.GAME, self)
+	for direction:Vector2i in candidates:
+		var target:Vector2i = current + direction
+		if target.y < G.GAME.visible_top_row or target.y >= G.Rows or target.x < 0 or target.x >= G.Columns:
+			continue
+		var tile:int = G.GAME.GRID[target.y][target.x]
+		if tile == G.Tile.BRICKS or tile == G.Tile.SOLID or bot_blocks_cell(target):
+			continue
+		if not G.GAME.bot_pathfinder.can_step(G.GAME, current, target):
+			continue
+		if not G.GAME.request_bot_step(self, target):
+			continue
+		ai_target_cell = target
+		ai_direction = direction
 		return
 	G.GAME.clear_bot_step(self)
 	detour_cells.clear()
 	ai_target_cell = Vector2i(-1, -1)
 	ai_direction = Vector2i.ZERO
-	queue_wait_time = 0.0
+
+# GUARD_DROP_GOLD: the carry countdown ticks per cell transition; the box is
+# placed into the leaving cell when it expires and the cell is empty.
+func try_drop_gold(cell:Vector2i) -> void:
+	gold_carry_steps -= 1
+	if gold_carry_steps > 0:
+		return
+	if cell.x < 0 or cell.x >= G.Columns or cell.y < 0 or cell.y >= G.Rows:
+		gold_carry_steps = 1
+		return
+	if G.GAME.PATH_GRID[cell.y][cell.x] != G.EMPTY_CELL or G.GAME.GOLD_GRID[cell.y][cell.x] == G.Tile.GOLD:
+		gold_carry_steps = 1
+		return
+	gold_pocket = 0
+	G.GAME.GOLD_create(cell)
 
 func ensure_supported(delta:float) -> void:
 	if state != STATE_IDLE and state != STATE_WALK_FLOOR and state != STATE_WALK_LADDER and state != STATE_WALK_TUBE:
@@ -522,6 +570,9 @@ func process_bot(delta: float) -> void:
 			if G.GAME.GRID[center_cell.y][center_cell.x] == G.Tile.BRICKS:
 				waiting_for_bot = false
 				is_empty_cell = false
+				if gold_pocket == 1:
+					gold_pocket = 0
+					G.GAME.GOLD_create(Vector2i(center_cell.x, maxi(center_cell.y - 1, 0)))
 				enter_state(STATE_DIE)
 	# Считываем направления из глобальных флагов (установленных Controls_HUD)
 	if state == STATE_DIE:
@@ -565,6 +616,15 @@ func process_bot(delta: float) -> void:
 	# until the visual center is reached before collecting a gold piece.
 	if x_offset == 0 and y_offset == 0 and gold_pocket == 0:
 		G.GAME.GOLD_get(self, Vector2i(xi, yi))
+	# GUARD_DROP_GOLD ticks on cell transitions: the box lands in the cell
+	# being left once the carry countdown runs out.
+	if gold_pocket == 1:
+		if gold_last_cell != Vector2i(xi, yi):
+			if gold_last_cell.x >= 0:
+				try_drop_gold(gold_last_cell)
+			gold_last_cell = Vector2i(xi, yi)
+	else:
+		gold_last_cell = Vector2i(xi, yi)
 
 	if state != STATE_FALLING and priority_step_complete():
 		if wait_for_priority_faller():

@@ -167,6 +167,21 @@ three bots against the tower concrete at (9,13) where they block the passage
   landing (`predict_fall_landing`); the original achieves the same effect
   implicitly.
 
+### Gold carrying (asm GUARD_GOLD_TIMER / GUARD_DROP_GOLD)
+
+A guard picks a box up only at the exact cell center and only when not
+already carrying one. The carry countdown is seeded as `0xFF − phase`, where
+`phase` is a free-running tick counter mod 29 — so he carries the box for
+**1..29 cell transitions** (about 15 on average; the exact value depends on
+the tick phase at pickup). GUARD_DROP_GOLD is called on every movement cell
+transition (left/right/up/down steps; a free-fall row does not tick it): when
+the countdown hits 0 the box is dropped **into the cell he is leaving**, but
+only if that cell is empty — otherwise he keeps it and retries at the next
+transition. After dropping he may pick the box up again. A guard killed in a
+brick drops the box one cell above. This periodic drop is what makes
+brickless rooms (level 14: only ladders and tubes) solvable even when a bot
+runs off with a needed box.
+
 ## Porting to Bot.gd — done
 
 `SCRIPTS/GAMEPLAY/guard_ai.gd` is the cell-accurate port of this heuristic
@@ -176,3 +191,8 @@ cell center instead of the BFS chase field; the pacing fallback (`try_patrol`)
 is gone — with no candidate the bot **stands still**, which is the authentic
 trap behaviour and level 9's catching depends on it. The reservation queue,
 trap escape, falling physics and the hero-on-head mechanic are unchanged.
+One deliberate deviation: when the chosen step is blocked **by another bot**
+(not by terrain) for longer than the queue wait, the next-ranked candidate is
+taken — the original would wait forever, but its sub-cell movement let
+blocked pairs pass; our cell-locked queue could deadlock. Terrain blocks
+still mean "stop here" (the tower blockade stays authentic).
