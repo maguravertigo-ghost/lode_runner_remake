@@ -566,14 +566,24 @@ func process_bot(delta: float) -> void:
 	# the bot is inside a restored brick. Check throughout its entire cycle.
 	if state != STATE_DIE and state != STATE_RESPAWN:
 		var center_cell:Vector2i = G.GAME.cell_from_position(position)
+		var embedded:bool = false
+		var drop_cell:Vector2i = center_cell
 		if center_cell.x >= 0 and center_cell.x < G.Columns and center_cell.y >= 0 and center_cell.y < G.Rows:
-			if G.GAME.GRID[center_cell.y][center_cell.x] == G.Tile.BRICKS:
-				waiting_for_bot = false
-				is_empty_cell = false
-				if gold_pocket == 1:
-					gold_pocket = 0
-					G.GAME.GOLD_create(Vector2i(center_cell.x, maxi(center_cell.y - 1, 0)))
-				enter_state(STATE_DIE)
+			embedded = G.GAME.GRID[center_cell.y][center_cell.x] == G.Tile.BRICKS
+		# The logical cell too: on a frame boundary the center can read as
+		# the neighbouring cell while the body is committed to this one.
+		# Skip it during a trap escape - there xi/yi are stale by design.
+		if not embedded and state != STATE_TRAPPED and xi >= 0 and xi < G.Columns and yi >= 0 and yi < G.Rows:
+			if G.GAME.GRID[yi][xi] == G.Tile.BRICKS:
+				embedded = true
+				drop_cell = Vector2i(xi, yi)
+		if embedded:
+			waiting_for_bot = false
+			is_empty_cell = false
+			if gold_pocket == 1:
+				gold_pocket = 0
+				G.GAME.GOLD_create(Vector2i(drop_cell.x, maxi(drop_cell.y - 1, 0)))
+			enter_state(STATE_DIE)
 	# Считываем направления из глобальных флагов (установленных Controls_HUD)
 	if state == STATE_DIE:
 		clear_priority_step()

@@ -83,7 +83,9 @@ var GRID:Array[PackedInt32Array] = []
 var PATH_GRID:Array[PackedInt32Array] = []
 var GOLD_GRID:Array[PackedInt32Array] = []
 
-@export var hole_open_seconds:float = 160.0 / 60.0
+# Playtest tune: 160 frames +20% - the level-16 gold run needs more time
+# to drop through the dug hole, grab the gold row and climb back out.
+@export var hole_open_seconds:float = 192.0 / 60.0
 var HOLES_ARR:Array[Hole_delay_counter_class] = []
 # Bricks remain solid until the dissolve animation has finished.
 var dissolving_holes:Dictionary = {}
@@ -982,17 +984,23 @@ func build_Bricks_in_the_floor(param_Index_vec:Vector2i) -> void:
 	set_room_cell(param_Index_vec, Vector2i(G.Tile.BRICKS, 0))
 
 	# During escape xi/yi still refer to the original hole. Use the actual
-	# center instead, including for bots that entered by another route.
+	# center instead, including for bots that entered by another route. The
+	# logical cell is checked too: on a frame boundary the sprite center can
+	# read as the neighbouring cell while the body is already committed to
+	# this one - that race left a live player stuck inside the brick.
 	for bot:Bot_class in BOTS_ARR:
 		if not is_instance_valid(bot) or bot.state == Character_class.STATE_DIE or bot.state == Character_class.STATE_RESPAWN:
 			continue
-		if cell_from_position(bot.position) == param_Index_vec:
+		var embedded:bool = cell_from_position(bot.position) == param_Index_vec
+		if not embedded and bot.state != Character_class.STATE_TRAPPED:
+			embedded = Vector2i(bot.xi, bot.yi) == param_Index_vec
+		if embedded:
 			bot.enter_state(bot.STATE_DIE)
 			bot.is_empty_cell = false
 
 	# The completed brick, not the regeneration animation's earlier frames,
 	# kills a hero whose center is still inside it.
-	if is_instance_valid(Player_link) and cell_from_position(Player_link.position) == param_Index_vec:
+	if is_instance_valid(Player_link) and (cell_from_position(Player_link.position) == param_Index_vec or Vector2i(Player_link.xi, Player_link.yi) == param_Index_vec):
 		begin_hero_death()
 
 

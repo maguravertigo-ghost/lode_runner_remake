@@ -112,6 +112,13 @@ func _process(delta: float) -> void:
 							enter_state(STATE_FALLING)
 
 	move(delta)
+	# A brick that regenerates around the hero must crush him even when the
+	# boundary race at build_Bricks_in_the_floor misses his center: without
+	# this a live player can end up standing inside a restored brick.
+	var hero_tile:int = G.GAME.GRID[yi][xi]
+	if hero_tile == G.Tile.BRICKS or hero_tile == G.Tile.SOLID:
+		G.GAME.begin_hero_death()
+		return
 	if G.GAME.check_hero_bot_collision():
 		return
 	G.CAM.update_position()
