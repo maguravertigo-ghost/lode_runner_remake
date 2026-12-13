@@ -469,6 +469,25 @@ func update_ai_direction() -> void:
 	ai_target_cell = target
 	ai_direction = direction
 
+# A head-on can freeze two bots between cell centers: no request runs
+# mid-step, so the queue machinery never gets a chance to break the tie.
+# The bot further from the player slides back to its own center and yields
+# from there; the winner then completes its step.
+func reverse_step() -> void:
+	ai_target_cell = Vector2i(-1, -1)
+	ai_direction = Vector2i.ZERO
+	G.GAME.clear_bot_step(self)
+	detour_cells.clear()
+	queue_wait_time = 0.0
+	waiting_for_bot = false
+	waiting_on = null
+	if x_offset != 0:
+		x_offset -= signi(x_offset) * mini(absi(x_offset), move_speed)
+		position.x = x + x_offset
+	if y_offset != 0:
+		y_offset -= signi(y_offset) * mini(absi(y_offset), move_speed)
+		position.y = y + y_offset
+
 # The original has no detours: a blocked step is a stand-still until the way
 # clears. Our reservation queue can deadlock instead, so after the wait the
 # next ranked candidates are tried while another bot holds the way; with
@@ -479,6 +498,12 @@ func try_detour() -> void:
 	queue_wait_time = 0.0
 	var current:Vector2i = Vector2i(xi, yi)
 	var candidates:Array[Vector2i] = GuardAI.rank_actions(G.GAME, self)
+	# Plain neighbour steps are last-resort fallbacks: when a head-on
+	# blocks the only ranked action, any legal step aside breaks the
+	# meeting - the next decision re-targets the player anyway.
+	for direction:Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+		if not candidates.has(direction):
+			candidates.append(direction)
 	for direction:Vector2i in candidates:
 		var target:Vector2i = current + direction
 		if target.y < G.GAME.visible_top_row or target.y >= G.Rows or target.x < 0 or target.x >= G.Columns:
@@ -713,6 +738,15 @@ func process_bot(delta: float) -> void:
 				ANIM.pause()
 			waiting_for_bot = true
 			waiting_on = blocker
+			# Mutual mid-step block (head-on): break the tie after the
+			# wait. Equal priorities fall back to a stable id order so
+			# exactly one side slides back.
+			queue_wait_time += delta
+			if queue_wait_time >= detour_wait_seconds:
+				queue_wait_time = 0.0
+				var priority:int = chase_priority(blocker)
+				if priority > 0 or (priority == 0 and get_instance_id() > blocker.get_instance_id()):
+					reverse_step()
 			return
 	if waiting_for_bot:
 		waiting_for_bot = false

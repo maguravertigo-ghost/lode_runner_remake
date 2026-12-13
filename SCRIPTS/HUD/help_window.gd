@@ -17,7 +17,7 @@ const LETTER:float = 10.0
 # Five binding rows per page; the sixth row slot holds the static
 # navigation hint instead of scrolling away with the list.
 const ROWS_PER_PAGE:int = 5
-const NAV_HINT:String = "up/down - scroll   start - back"
+const NAV_HINT:String = "up/down - scroll  start - back"
 const OPEN_LOCK_SECONDS:float = 0.2
 
 var title_label:PixelFont

@@ -56,8 +56,8 @@ func _ready() -> void:
 	credit.anchor_bottom = 1.0 / 6.0
 	credit.offset_left = -LOGO_TEXTURE.get_width() / 2.0
 	credit.offset_right = LOGO_TEXTURE.get_width() / 2.0
-	credit.offset_top = LOGO_TEXTURE.get_height() / 2.0 + 2.0
-	credit.offset_bottom = LOGO_TEXTURE.get_height() / 2.0 + 12.0
+	credit.offset_top = LOGO_TEXTURE.get_height() / 2.0 + 10.0
+	credit.offset_bottom = LOGO_TEXTURE.get_height() / 2.0 + 20.0
 	credit.set_text("remake made by segurakaa", Color("CC6600"))
 
 	# Menu block: centered on X, its center on the 2/3 height line
