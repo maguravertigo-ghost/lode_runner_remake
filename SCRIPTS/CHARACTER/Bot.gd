@@ -16,12 +16,9 @@ var waiting_on:Bot_class = null
 # A selected grid step stays active until the bot reaches its cell center.
 var ai_target_cell:Vector2i = Vector2i(-1, -1)
 var ai_direction:Vector2i = Vector2i.ZERO
-# The shared field is rebuilt when the player's navigation cell changes.
-var ai_route_goal:Vector2i = Vector2i(-1, -1)
 @export var detour_wait_seconds:float = 0.6
 var queue_wait_time:float = 0.0
 var detour_cells:Array[Vector2i] = []
-var detour_goal:Vector2i = Vector2i(-1, -1)
 # Temporary side step when a falling bot has priority over a ladder user.
 var priority_target:Vector2i = Vector2i(-1, -1)
 var priority_faller:Bot_class = null
@@ -316,15 +313,15 @@ func wait_for_priority_faller() -> bool:
 
 # Priority for the deadlock resolver: the bot closer to the hero goes
 # first; equal distances keep the stable spawn order. Negative means
-# `self` outranks `other`.
+# `self` outranks `other`. Closeness follows the original PSEUDO_DISTANCE.
 func chase_priority(other:Bot_class) -> int:
-	var mine:int = G.GAME.bot_pathfinder.distance_at(Vector2i(xi, yi))
-	var theirs:int = G.GAME.bot_pathfinder.distance_at(Vector2i(other.xi, other.yi))
+	var player:Vector2i = GuardAI.player_cell(G.GAME)
+	var mine:int = 255
+	var theirs:int = 255
+	if player.x >= 0:
+		mine = GuardAI.pseudo_distance(Vector2i(xi, yi), xi, yi, player)
+		theirs = GuardAI.pseudo_distance(Vector2i(other.xi, other.yi), other.xi, other.yi, player)
 	if mine != theirs:
-		if mine < 0:
-			return 1
-		if theirs < 0:
-			return -1
 		return -1 if mine < theirs else 1
 	return -1 if G.GAME.BOTS_ARR.find(self) <= G.GAME.BOTS_ARR.find(other) else 1
 
@@ -423,76 +420,6 @@ func update_gold_blink(delta:float) -> void:
 			gold_blink_visible = not gold_blink_visible
 	ANIM.set_visual_suffix("_gold" if gold_blink_visible else "")
 
-# When the goal changes between cell centers, compare the two reachable
-# centers on the current movement axis. This permits a smooth reversal
-# without snapping the sprite or changing the shared movement model.
-func refresh_route_for_new_goal() -> bool:
-	if ai_route_goal == G.GAME.bot_path_goal:
-		return false
-	ai_route_goal = G.GAME.bot_path_goal
-	G.GAME.clear_bot_step(self)
-	detour_cells.clear()
-	queue_wait_time = 0.0
-
-	var offset:int = 0
-	var axis:Vector2i = Vector2i.ZERO
-	if ai_direction.x != 0 and x_offset != 0:
-		axis = Vector2i.RIGHT
-		offset = x_offset
-	elif ai_direction.y != 0 and y_offset != 0:
-		axis = Vector2i.DOWN
-		offset = y_offset
-	elif x_offset != 0:
-		axis = Vector2i.RIGHT
-		offset = x_offset
-	elif y_offset != 0:
-		axis = Vector2i.DOWN
-		offset = y_offset
-	else:
-		ai_target_cell = Vector2i(-1, -1)
-		ai_direction = Vector2i.ZERO
-		return false
-
-	var current:Vector2i = Vector2i(xi, yi)
-	var neighbor:Vector2i = current + axis * signi(offset)
-	var finder = G.GAME.bot_pathfinder
-	var current_distance:int = finder.distance_at(current)
-	var neighbor_distance:int = finder.distance_at(neighbor)
-	var current_score:int = 2147483647
-	var neighbor_score:int = 2147483647
-	if current_distance >= 0:
-		current_score = current_distance * G.Box_W + absi(offset)
-	if neighbor_distance >= 0 and finder.can_step(G.GAME, current, neighbor):
-		neighbor_score = neighbor_distance * G.Box_W + G.Box_W - absi(offset)
-	if current_score <= neighbor_score:
-		ai_target_cell = current
-		ai_direction = -axis * signi(offset)
-	else:
-		ai_target_cell = neighbor
-		ai_direction = axis * signi(offset)
-	return true
-
-# Begin a vertical ladder step shortly before the horizontal step reaches
-# its center. Base movement already aligns x while climbing; reserve the
-# vertical destination first so other bots still respect the queue.
-func try_round_ladder_corner() -> bool:
-	if priority_target != Vector2i(-1, -1) or ai_direction.x == 0 or y_offset != 0:
-		return false
-	if x_offset == 0 or absi(x_offset) > 4 or current_cell != G.Tile.LADDER:
-		return false
-	var current:Vector2i = Vector2i(xi, yi)
-	if ai_target_cell != current:
-		return false
-	var next:Vector2i = G.GAME.bot_pathfinder.next_step(G.GAME, current)
-	if next.x != current.x or absi(next.y - current.y) != 1:
-		return false
-	if not G.GAME.request_bot_step(self, next):
-		G.GAME.request_bot_step(self, current)
-		return false
-	ai_target_cell = next
-	ai_direction = next - current
-	return true
-
 func update_ai_direction() -> void:
 	if state == STATE_FALLING:
 		clear_priority_step()
@@ -506,10 +433,9 @@ func update_ai_direction() -> void:
 		G.GAME.clear_bot_step(self)
 		ai_target_cell = Vector2i(-1, -1)
 		ai_direction = Vector2i.ZERO
-	if refresh_route_for_new_goal():
-		return
 	if x_offset != 0 or y_offset != 0:
-		try_round_ladder_corner()
+		# Finish the current cell step first. The original re-decides every
+		# tick; at cell granularity the decision is taken at the cell center.
 		return
 	var current:Vector2i = Vector2i(xi, yi)
 	if ai_target_cell != Vector2i(-1, -1) and ai_target_cell != current:
@@ -518,78 +444,25 @@ func update_ai_direction() -> void:
 	G.GAME.clear_bot_step(self)
 	ai_target_cell = Vector2i(-1, -1)
 	ai_direction = Vector2i.ZERO
-	if detour_goal != G.GAME.bot_path_goal:
-		detour_cells.clear()
-	while not detour_cells.is_empty() and detour_cells[0] == current:
-		detour_cells.pop_front()
-	var next:Vector2i = current
-	if not detour_cells.is_empty() and G.GAME.bot_pathfinder.can_step(G.GAME, current, detour_cells[0]):
-		next = detour_cells[0]
-	else:
-		detour_cells.clear()
-		next = G.GAME.bot_pathfinder.next_step(G.GAME, current)
-	if next != current:
-		ai_target_cell = next
-		ai_direction = next - current
-	else:
-		# No route to the player: the championship guards keep pacing
-		# forward instead of freezing on the spot.
-		try_patrol(current)
-
-# Walk forward when the chase field gives no step. At a wall the bot
-# checks the opposite side: in a closed pocket both ways end at walls, so
-# it stops and waits facing the wall; only a really open side is worth
-# turning to. A dug passage reconnects the chase field at once.
-func try_patrol(current:Vector2i) -> void:
-	var forward:int = 1 if Body.scale.x < 0 else -1
-	if try_patrol_step(current, forward):
+	# The original engine heuristic (docs/GUARD_AI.md): same-row chase or the
+	# best local candidate. With no candidate the guard stands still - that
+	# is how a bot stays caught in a brick pocket, so there is no pacing
+	# fallback here.
+	var direction:Vector2i = GuardAI.decide(G.GAME, self)
+	if direction == Vector2i.ZERO:
 		return
-	if not patrol_side_open(current, -forward):
-		return
-	try_patrol_step(current, -forward)
+	ai_target_cell = current + direction
+	ai_direction = direction
 
-func try_patrol_step(current:Vector2i, direction:int) -> bool:
-	var target:Vector2i = current + Vector2i(direction, 0)
-	if not G.GAME.bot_pathfinder.can_step(G.GAME, current, target):
-		return false
-	var tile:int = G.GAME.GRID[target.y][target.x]
-	if tile == G.Tile.BRICKS or tile == G.Tile.SOLID or bot_blocks_cell(target):
-		return false
-	if not G.GAME.request_bot_step(self, target):
-		return false
-	ai_target_cell = target
-	ai_direction = Vector2i(direction, 0)
-	return true
-
-# True when the side leads out of the pocket: a wall closes the side,
-# but a gap in the floor, an opening or the room edge is a way out.
-func patrol_side_open(current:Vector2i, direction:int) -> bool:
-	var cell:Vector2i = current
-	for step:int in G.Columns:
-		var target:Vector2i = cell + Vector2i(direction, 0)
-		if target.x < 0 or target.x >= G.Columns:
-			return true
-		var tile:int = G.GAME.GRID[target.y][target.x]
-		if tile == G.Tile.BRICKS or tile == G.Tile.SOLID:
-			return false
-		if not G.GAME.bot_pathfinder.can_step(G.GAME, cell, target):
-			return true
-		cell = target
-	return true
-
+# The original has no detours: a blocked step is a stand-still until the way
+# clears. Drop the reservation and re-decide on the next tick.
 func try_detour() -> void:
-	if x_offset != 0 or y_offset != 0 or ai_direction == Vector2i.ZERO:
-		return
-	var start:Vector2i = Vector2i(xi, yi)
-	var goal:Vector2i = G.GAME.bot_path_goal
-	var path:Array[Vector2i] = G.GAME.bot_pathfinder.find_detour(G.GAME, start, goal, G.GAME.occupied_bot_cells(self), ai_direction)
-	if path.is_empty() or path[0] == ai_target_cell:
+	if x_offset != 0 or y_offset != 0:
 		return
 	G.GAME.clear_bot_step(self)
-	detour_cells = path
-	detour_goal = goal
-	ai_target_cell = path[0]
-	ai_direction = ai_target_cell - start
+	detour_cells.clear()
+	ai_target_cell = Vector2i(-1, -1)
+	ai_direction = Vector2i.ZERO
 	queue_wait_time = 0.0
 
 func ensure_supported(delta:float) -> void:

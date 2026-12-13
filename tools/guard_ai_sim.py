@@ -27,10 +27,13 @@ def bg(g, x, y):
     if not (0 <= x < W and 0 <= y < H): return STONE   # out of bounds = solid
     return g[y][x]
 
-def supported(g, gu):
+def supported(g, gu, others=()):
     if gu.y >= MAX_ROW: return True
     c = bg(g, gu.x, gu.y)
     if c == LADDER or c == ROPE: return True
+    for o in others:
+        if o is not gu and o.x == gu.x and o.y == gu.y + 1:
+            return True          # a live guard below = support (head stacking)
     b = bg(g, gu.x, gu.y + 1)
     return b == STONE or b == BRICK or b == LADDER or b == GOLD
 
@@ -125,19 +128,26 @@ def decide(g, gu, px, py):
             take(pseudo(x, find_above(g, x, gu.y, py), px, py, gu), 'R')
     return act
 
-def step(g, gu, px, py):
-    if not supported(g, gu):
+def step(g, gu, px, py, others=()):
+    if not supported(g, gu, others):
         gu.y += 1; return 'fall'
     a = decide(g, gu, px, py)
     def enterable(x, y):
         c = bg(g, x, y)
-        return c not in (BRICK, STONE) and not (c == TRAP)   # side entry into false brick blocked
+        if c in (BRICK, STONE) or c == TRAP:  # side entry into false brick blocked
+            return False
+        for o in others:                      # live guards block side/up entry
+            if o is not gu and o.x == x and o.y == y:
+                return False
+        return True
     if a == 'L' and gu.x > 0 and enterable(gu.x - 1, gu.y): gu.x -= 1
     elif a == 'R' and gu.x < MAX_COL and enterable(gu.x + 1, gu.y): gu.x += 1
     elif a == 'U' and bg(g, gu.x, gu.y) == LADDER and enterable(gu.x, gu.y - 1) and bg(g, gu.x, gu.y - 1) != TRAP:
         gu.y -= 1
     elif a == 'D' and gu.y < MAX_ROW and bg(g, gu.x, gu.y + 1) not in (BRICK, STONE, TRAP):
-        gu.y += 1
+        if not any(o is not gu and o.x == gu.x and o.y == gu.y + 1 for o in others):
+            gu.y += 1
+        else: a += '.'
     else: a += '.'
     return a
 
@@ -148,7 +158,7 @@ def trace(lvl, player, label, ticks=400, show=()):
     print(f'--- {label}: player .lvl({px},{py-1}) sim({px},{py}) ---')
     seq = []
     for t in range(ticks):
-        for gu in guards: step(g, gu, px, py)
+        for gu in guards: step(g, gu, px, py, guards)
         seq.append(tuple((gu.x, gu.y) for gu in guards))
         if t in show: print(f'  t={t:3d}', [(gu.x, gu.y) for gu in guards])
     for gi in range(len(guards)):

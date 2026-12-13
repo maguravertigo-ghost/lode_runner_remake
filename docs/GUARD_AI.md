@@ -139,12 +139,40 @@ three bots against the tower concrete at (9,13) where they block the passage
    shell: dig its ceiling (23,3)/(22,3) from the shell-top cavity.
 4. Exit ladder appears at (0,0-1) after the last gold.
 
-## Porting to Bot.gd
+## Playtest findings (emulator, level 9 cleared + level 13)
 
-Replace the BFS chase field decision with this per-cell heuristic: at each
-cell center run the same-row scan, then the candidate scoring over
-`GRID` (live) with dug holes read as brick on the background copy
-(`original_level_cells`). Keep the existing movement model, the reservation
-queue, the head-stand mechanic and the trap escape. When no candidate scores
-below 255 the bot **stands still** (drop `try_patrol` — standing still is the
-authentic trap behaviour and level 9 depends on it).
+* Level 9 was cleared with the **tower-top pocket route**: bottom tube
+  rightward → ladder (16,10-11) → pocket (12..14,10) → gold (15,10) → back
+  along the tube → dig the tower-top brick → drop on the tower concrete →
+  run to the left ladder. While the runners fell along the left ladder the
+  hero ran up and collected the gold. **Luring bots into the pocket did not
+  work in that run.**
+* The predicted patrol loop did not appear in that run: on top the bots
+  turned **left above the tower** instead. The heuristic has no fixed patrol —
+  the route is a function of the hero's live row/column, so a moving hero
+  steers the candidates and the loop only forms while he hides low-right.
+* **Guard head stacking is real.** On level 13 (the lattice of false bricks)
+  one bot rested at the second PIT below the gold (16,4) — the fall landing
+  (16,8) with the PIT cell (16,7) right above him — a second bot stood on his
+  head *inside* that PIT cell and a third stacked on top. Cause: the support
+  check treats a **live guard below as support** (asm: `CMP #SPRITE_GUARD
+  BEQ .ladder_`), and once resting at sub-cell Y_ADJ ≥ 2 a guard stays put
+  even inside a false brick (the background cell is not a ladder, but the
+  head below keeps him). All three were drawn to the same fall landing and
+  froze: the best candidate points at a cell the stack occupies. Reproduced
+  by `tools/guard_ai_sim.py` (e.g. a three-tall stack at (25,7-9)).
+* While the hero falls, guards descend **toward the landing point**, not his
+  current cell: every tick re-scores against his changing row, so the chase
+  trails the descent. Our movement model already targets the predicted
+  landing (`predict_fall_landing`); the original achieves the same effect
+  implicitly.
+
+## Porting to Bot.gd — done
+
+`SCRIPTS/GAMEPLAY/guard_ai.gd` is the cell-accurate port of this heuristic
+(background reads go through `PATH_GRID`, the static map where dug holes keep
+their brick — the asm's page 2). `Bot.gd` calls `GuardAI.decide()` at every
+cell center instead of the BFS chase field; the pacing fallback (`try_patrol`)
+is gone — with no candidate the bot **stands still**, which is the authentic
+trap behaviour and level 9's catching depends on it. The reservation queue,
+trap escape, falling physics and the hero-on-head mechanic are unchanged.
