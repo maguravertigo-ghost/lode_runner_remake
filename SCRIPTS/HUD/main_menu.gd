@@ -45,7 +45,7 @@ func _ready() -> void:
 	# Small credit line right under the logo's Broderbund line.
 	var credit:PixelFont = PixelFont.new()
 	credit.name = "CreditLine"
-	credit.char_size = Vector2(8, 8)
+	credit.char_size = Vector2(10, 10)
 	credit.spacing = 0
 	credit.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	credit.mouse_filter = Control.MOUSE_FILTER_IGNORE

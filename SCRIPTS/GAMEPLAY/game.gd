@@ -1138,7 +1138,7 @@ func show_intro_hint() -> void:
 	intro_skipped = false
 	var hint:PixelFont = PixelFont.new()
 	hint.name = "IntroSkipHint"
-	hint.char_size = Vector2(8, 8)
+	hint.char_size = Vector2(10, 10)
 	hint.spacing = 0
 	hint.line_spacing = 2
 	hint.horizontal_alignment = 1

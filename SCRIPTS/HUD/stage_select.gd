@@ -53,7 +53,7 @@ func _ready() -> void:
 
 	# Small navigation hints at the top right, right-aligned, quiet grey.
 	hint_label = PixelFont.new()
-	hint_label.char_size = Vector2(8, 8)
+	hint_label.char_size = Vector2(10, 10)
 	hint_label.spacing = 0
 	hint_label.line_spacing = 2
 	hint_label.horizontal_alignment = 1
@@ -65,7 +65,7 @@ func _ready() -> void:
 	hint_label.offset_left = 0.0
 	hint_label.offset_right = -10.0
 	hint_label.offset_top = 10.0
-	hint_label.offset_bottom = 38.0
+	hint_label.offset_bottom = 46.0
 	hint_label.set_text("up/down - change level\nhold up/down - speed up\nstart - begin game", Color(0.8, 0.8, 0.8))
 
 	_refresh()

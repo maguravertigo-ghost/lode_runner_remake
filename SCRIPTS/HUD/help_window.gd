@@ -47,7 +47,7 @@ func _ready() -> void:
 		key_labels.append(_make_label(36.0 + row * 18.0, 0.55, 1.0, 1))
 	# The nav hint stays put while the binding rows scroll above it.
 	hint_label = PixelFont.new()
-	hint_label.char_size = Vector2(8, 8)
+	hint_label.char_size = Vector2(10, 10)
 	hint_label.spacing = 0
 	hint_label.horizontal_alignment = 0
 	hint_label.vertical_alignment = -1
@@ -58,7 +58,7 @@ func _ready() -> void:
 	hint_label.offset_left = 0.0
 	hint_label.offset_right = 0.0
 	hint_label.offset_top = 36.0 + ROWS_PER_PAGE * 18.0
-	hint_label.offset_bottom = 36.0 + ROWS_PER_PAGE * 18.0 + 10.0
+	hint_label.offset_bottom = 36.0 + ROWS_PER_PAGE * 18.0 + 12.0
 	hint_label.set_text(NAV_HINT, Color(0.8, 0.8, 0.8))
 	hide()
 

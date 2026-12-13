@@ -85,7 +85,7 @@ func _ready() -> void:
 	# Small navigation hints at the panel's bottom right, right-aligned
 	# inside the frame margin.
 	hint_label = PixelFont.new()
-	hint_label.char_size = Vector2(8, 8)
+	hint_label.char_size = Vector2(10, 10)
 	hint_label.spacing = 0
 	hint_label.line_spacing = 2
 	hint_label.horizontal_alignment = 1
