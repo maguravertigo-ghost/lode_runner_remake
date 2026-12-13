@@ -230,6 +230,23 @@ func skip_jingle() -> void:
 		jingle_player.volume_db = _volume_db(music_volume)
 		jingle_fade = null)
 
+# Menu melody down to zero over the fade - never a mid-note cut. The
+# exit into the editor winds the tune out before the screen darkens.
+func fade_out_menu() -> void:
+	menu_repeat = false
+	if not jingle_player.playing:
+		return
+	if jingle_fade != null:
+		jingle_fade.kill()
+		jingle_fade = null
+	jingle_fade = create_tween()
+	jingle_fade.tween_property(jingle_player, "volume_db", -40.0, FADE_SECONDS)
+	await jingle_fade.finished
+	jingle_player.stop()
+	current_jingle = -1
+	jingle_player.volume_db = _volume_db(music_volume)
+	jingle_fade = null
+
 # Waits until the current jingle ends. With no audio playing (missing
 # files) falls back to `fallback` seconds so flows never hang.
 func wait_jingle_end(fallback:float) -> void:

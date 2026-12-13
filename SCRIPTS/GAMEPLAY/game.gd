@@ -433,6 +433,10 @@ func open_editor() -> void:
 	if flow_busy or select_leaving or is_instance_valid(level_editor):
 		return
 	flow_busy = true
+	# The menu melody winds down to zero first; then the screen darkens
+	# and the editor opens. No melody behind the tile grid - only the
+	# room's bass, exactly like the game room.
+	await music.fade_out_menu()
 	await fade_to(1.0)
 	if is_instance_valid(sparkles):
 		sparkles.set_starfield(false)
@@ -447,6 +451,7 @@ func open_editor() -> void:
 	level_editor.test_requested.connect(editor_start_test)
 	level_editor.test_exited.connect(editor_end_test)
 	level_editor.open()
+	music.play_observe()
 	await fade_to(0.0)
 	flow_busy = false
 
@@ -463,6 +468,7 @@ func close_editor() -> void:
 		sparkles.set_starfield(false)
 	# Restart the menu melody under the black fade so it never cuts
 	# mid-tune; the same START press must not confirm a menu item.
+	music.stop_observe()
 	music.play_menu()
 	menu_active = true
 	if is_instance_valid(menu):
@@ -504,11 +510,9 @@ func editor_end_test() -> void:
 	flow_busy = true
 	gameplay_active = false
 	editor_test_mode = false
-	music.stop_observe()
+	# The room's bass keeps playing: the editor runs the same background
+	# as the game room, so a test simply continues it.
 	await fade_to(1.0)
-	# The menu melody restarts under the black screen - a test run may
-	# have replaced it with the lost-life jingle.
-	music.play_menu()
 	level_objects.hide()
 	level_editor.render_room()
 	level_editor._show_window(LevelEditor_class.Win.STAGE)
