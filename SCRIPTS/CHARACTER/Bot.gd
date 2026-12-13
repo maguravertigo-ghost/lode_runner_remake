@@ -14,6 +14,14 @@ var gold_blink_visible:bool = false
 # next transition. The bot may then pick the box up again.
 var gold_carry_steps:int = 0
 var gold_last_cell:Vector2i = Vector2i(-1, -1)
+# Two-cell ladder dance breaker: the origin of the last step and the
+# player's cell it was taken under. The original's scoring flips between
+# adjacent ladder rungs (an authentic loop), and the oscillation blocks
+# passages the player cannot lure the bot off. While the player holds
+# position the bot will not step straight back into the cell it just
+# left - it takes the next action and walks off instead.
+var step_from:Vector2i = Vector2i(-1, -1)
+var flip_guard:Vector2i = Vector2i(-1, -1)
 
 var is_empty_cell:bool = false
 var waiting_for_bot:bool = false
@@ -432,6 +440,7 @@ func update_ai_direction() -> void:
 		clear_priority_step()
 		G.GAME.clear_bot_step(self)
 		detour_cells.clear()
+		flip_guard = Vector2i(-1, -1)
 		return
 	if priority_target != Vector2i(-1, -1):
 		if not priority_step_complete() or wait_for_priority_faller():
@@ -455,9 +464,12 @@ func update_ai_direction() -> void:
 	# best local candidate. With no candidate the guard stands still - that
 	# is how a bot stays caught in a brick pocket, so there is no pacing
 	# fallback here.
-	var direction:Vector2i = GuardAI.decide(G.GAME, self)
-	if direction == Vector2i.ZERO:
+	if GuardAI.player_cell(G.GAME) != flip_guard:
+		flip_guard = Vector2i(-1, -1)
+	var ranked:Array[Vector2i] = GuardAI.rank_actions(G.GAME, self)
+	if ranked.is_empty():
 		return
+	var direction:Vector2i = ranked[0]
 	var target:Vector2i = current + direction
 	# Terrain blocks mean "stop here" in the original (the tower blockade);
 	# only a bot in the way is worth an alternative (see try_detour).
@@ -466,8 +478,31 @@ func update_ai_direction() -> void:
 	var tile:int = G.GAME.GRID[target.y][target.x]
 	if tile == G.Tile.BRICKS or tile == G.Tile.SOLID:
 		return
+	# Break the two-cell ladder dance: while the player holds position do
+	# not step straight back into the cell just left - take the next action
+	# so the bot walks off instead of oscillating. A dead end still gets
+	# its return step (no alternative means the return is the only way).
+	if flip_guard != Vector2i(-1, -1) and target == step_from:
+		var picked:Vector2i = Vector2i.ZERO
+		for candidate:Vector2i in ranked.slice(1):
+			var alt:Vector2i = current + candidate
+			if alt == step_from:
+				continue
+			if alt.y < G.GAME.visible_top_row or alt.y >= G.Rows or alt.x < 0 or alt.x >= G.Columns:
+				continue
+			var alt_tile:int = G.GAME.GRID[alt.y][alt.x]
+			if alt_tile == G.Tile.BRICKS or alt_tile == G.Tile.SOLID:
+				continue
+			picked = candidate
+			break
+		if picked == Vector2i.ZERO:
+			picked = direction
+		direction = picked
+		target = current + direction
 	ai_target_cell = target
 	ai_direction = direction
+	step_from = current
+	flip_guard = GuardAI.player_cell(G.GAME)
 
 # A head-on can freeze two bots between cell centers: no request runs
 # mid-step, so the queue machinery never gets a chance to break the tie.
@@ -481,6 +516,7 @@ func reverse_step() -> void:
 	queue_wait_time = 0.0
 	waiting_for_bot = false
 	waiting_on = null
+	flip_guard = Vector2i(-1, -1)
 	if x_offset != 0:
 		x_offset -= signi(x_offset) * mini(absi(x_offset), move_speed)
 		position.x = x + x_offset

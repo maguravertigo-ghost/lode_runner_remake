@@ -196,3 +196,8 @@ One deliberate deviation: when the chosen step is blocked **by another bot**
 taken — the original would wait forever, but its sub-cell movement let
 blocked pairs pass; our cell-locked queue could deadlock. Terrain blocks
 still mean "stop here" (the tower blockade stays authentic).
+A second deviation breaks the two-cell ladder dance: the scoring flips
+between adjacent rungs (an authentic loop - e.g. level 28's ladders), and
+the oscillation blocks passages forever. While the player holds position,
+a bot that would step straight back into the cell it just left takes the
+next-ranked action instead and walks off; a dead end still gets its return.

@@ -1276,13 +1276,12 @@ func on_select_level_start() -> void:
 	if select_leaving:
 		return
 	select_leaving = true
+	# START here begins the level, it does not skip anything: the melody's
+	# first play belongs to the level intro. It starts at once and bridges
+	# into the intro screen, where - after the delay - the skip hint owns
+	# the remaining plays.
 	music.play_jingle(Music_class.Track.INTERMISSION)
-	show_intro_hint()
-	# The stage text stays on screen while the jingle plays; only when it
-	# ends - or START skips it - does the transition to the room begin.
-	await wait_intro_jingle(1.2)
 	await fade_to(1.0)
-	hide_intro_hint()
 	# Screen is black: drop the star field before the room appears.
 	if is_instance_valid(sparkles):
 		sparkles.set_starfield(false)
@@ -1294,12 +1293,12 @@ func on_select_level_start() -> void:
 	set_game_layers_visible(true)
 	if is_instance_valid(Player_link):
 		CAM_link.start_position()
-	await fade_to(0.0)
+	await show_stage_start(true)
 	select_leaving = false
 	flow_busy = false
 	start_camera_intro()
 
-func show_stage_start() -> void:
+func show_stage_start(jingle_already_playing:bool = false) -> void:
 	gameplay_active = false
 	# The reveal must show the room already centered on the hero.
 	if is_instance_valid(Player_link):
@@ -1326,7 +1325,8 @@ func show_stage_start() -> void:
 	if is_instance_valid(sparkles):
 		sparkles.set_starfield(true)
 	await fade_to(0.0)
-	music.play_jingle(Music_class.Track.INTERMISSION)
+	if not jingle_already_playing or not music.is_jingle_playing():
+		music.play_jingle(Music_class.Track.INTERMISSION)
 	show_intro_hint()
 	await wait_intro_jingle(1.8)
 	await fade_to(1.0)
