@@ -153,7 +153,7 @@ func upgrade_legacy(old:Dictionary) -> Dictionary:
 					break
 				elif tile == G.Tile.TUBE:
 					rows[row][x] = G.Tile.WIN_LADDER
-	data.version = VERSION
+	data.version = BUNDLE_MAX_VERSION
 	return data
 
 func scan_image(image:Image) -> Dictionary:
@@ -175,7 +175,10 @@ func scan_image(image:Image) -> Dictionary:
 				return {}
 			row.append(tile)
 		rows.append(row)
-	var data:Dictionary = {"version": VERSION, "width": width, "height": height, "tiles": rows}
+	# Auto-imports are fill-ins, not editor saves: keep them at
+	# BUNDLE_MAX_VERSION so a stale scan can never shadow the bundled
+	# maps (the cache only overrides the bundle at VERSION or newer).
+	var data:Dictionary = {"version": BUNDLE_MAX_VERSION, "width": width, "height": height, "tiles": rows}
 	return data if valid_level(data) else {}
 
 # The reference sheet holds one 16px tile per G.Tile id in the screenshot
