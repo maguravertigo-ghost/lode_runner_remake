@@ -198,6 +198,11 @@ blocked pairs pass; our cell-locked queue could deadlock. Terrain blocks
 still mean "stop here" (the tower blockade stays authentic).
 A second deviation breaks the two-cell ladder dance: the scoring flips
 between adjacent rungs (an authentic loop - e.g. level 28's ladders), and
-the oscillation blocks passages forever. While the player holds position,
-a bot that would step straight back into the cell it just left takes the
-next-ranked action instead and walks off; a dead end still gets its return.
+the oscillation blocks passages forever. Only a real two-cell ping-pong is
+refused: a bot that has just walked A -> B -> A and wants B again while the
+player holds position takes the next-ranked action instead and walks off. A
+plain turn back after a longer path stays allowed - redirecting every
+reversal made the bot march away from a standing player - and a dead end
+still gets its return. Detour fallbacks (blocked by another bot) are tried
+closest to the player first, and overlapping standing bodies are separated
+at once: the loser steps aside and the winner keeps its route.

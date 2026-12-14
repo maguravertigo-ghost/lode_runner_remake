@@ -14,13 +14,14 @@ var gold_blink_visible:bool = false
 # next transition. The bot may then pick the box up again.
 var gold_carry_steps:int = 0
 var gold_last_cell:Vector2i = Vector2i(-1, -1)
-# Two-cell ladder dance breaker: the origin of the last step and the
-# player's cell it was taken under. The original's scoring flips between
-# adjacent ladder rungs (an authentic loop), and the oscillation blocks
-# passages the player cannot lure the bot off. While the player holds
-# position the bot will not step straight back into the cell it just
-# left - it takes the next action and walks off instead.
+# Two-cell ladder dance breaker: the last two step origins and the
+# player's cell the last step was taken under. The original's scoring
+# flips between adjacent ladder rungs (an authentic loop), and the
+# oscillation blocks passages the player cannot lure the bot off. Only a
+# real ping-pong (A -> B -> A wanting B again) walks off while the player
+# holds position; a plain reversal after a longer path stays allowed.
 var step_from:Vector2i = Vector2i(-1, -1)
+var step_from_2:Vector2i = Vector2i(-1, -1)
 var flip_guard:Vector2i = Vector2i(-1, -1)
 
 var is_empty_cell:bool = false
@@ -41,6 +42,9 @@ var priority_faller:Bot_class = null
 # Bots must never hover: if support disappears (a trapped bot below climbed
 # away, a brick phase ended), the walker starts falling instead of freezing.
 var unsupported_time:float = 0.0
+# A glued pair (overlapping standing bodies) is separated by the loser
+# after a short grace, whatever brought the two together.
+var glue_time:float = 0.0
 
 # Respawn pulsation (yo-yo): frames run forward to the last one, backward to
 # the first, and so on. The bot materializes only when the last frame is
@@ -92,6 +96,19 @@ func bot_blocks_cell(cell:Vector2i) -> bool:
 		if absf(G.Player.position.x - center.x) < G.Box_W and absf(G.Player.position.y - center.y) < G.Box_W:
 			return true
 	return false
+
+# The live bot whose body box overlaps this one - a glued pair the
+# movement rules must never leave standing together.
+func glued_neighbor() -> Bot_class:
+	for other:Bot_class in G.GAME.BOTS_ARR:
+		if other == self or not is_instance_valid(other):
+			continue
+		if other.state == STATE_DIE or other.state == STATE_RESPAWN or other.state == STATE_TRAPPED:
+			continue
+		var now:Vector2 = position - other.position
+		if maxf(0.0, G.BOT_COLLISION_SIZE - absf(now.x)) * maxf(0.0, G.BOT_COLLISION_SIZE - absf(now.y)) > 0.0:
+			return other
+	return null
 
 func escape_tile_open(cell:Vector2i) -> bool:
 	if cell.x < 0 or cell.x >= G.Columns or cell.y < 0 or cell.y >= G.Rows:
@@ -344,6 +361,7 @@ func chase_priority(other:Bot_class) -> int:
 # for another way back onto the chase path - a side step away from the
 # winner first, then the usual detour.
 func yield_to(winner:Bot_class) -> void:
+	clear_priority_step()
 	G.GAME.clear_bot_step(self)
 	queue_wait_time = 0.0
 	detour_cells.clear()
@@ -440,6 +458,8 @@ func update_ai_direction() -> void:
 		clear_priority_step()
 		G.GAME.clear_bot_step(self)
 		detour_cells.clear()
+		step_from = Vector2i(-1, -1)
+		step_from_2 = Vector2i(-1, -1)
 		flip_guard = Vector2i(-1, -1)
 		return
 	if priority_target != Vector2i(-1, -1):
@@ -478,11 +498,13 @@ func update_ai_direction() -> void:
 	var tile:int = G.GAME.GRID[target.y][target.x]
 	if tile == G.Tile.BRICKS or tile == G.Tile.SOLID:
 		return
-	# Break the two-cell ladder dance: while the player holds position do
-	# not step straight back into the cell just left - take the next action
-	# so the bot walks off instead of oscillating. A dead end still gets
-	# its return step (no alternative means the return is the only way).
-	if flip_guard != Vector2i(-1, -1) and target == step_from:
+	# Break the two-cell ladder dance: only a real ping-pong is refused -
+	# the bot has just walked A -> B -> A and wants B again, so it takes
+	# the next action and walks off instead of oscillating. A plain turn
+	# back after a longer path is legitimate and stays allowed, or the
+	# bot marches away from a standing player forever. A dead end still
+	# gets its return step (no alternative means the return is the only way).
+	if flip_guard != Vector2i(-1, -1) and target == step_from and step_from_2 == current:
 		var picked:Vector2i = Vector2i.ZERO
 		for candidate:Vector2i in ranked.slice(1):
 			var alt:Vector2i = current + candidate
@@ -501,7 +523,9 @@ func update_ai_direction() -> void:
 		target = current + direction
 	ai_target_cell = target
 	ai_direction = direction
-	step_from = current
+	if step_from != current:
+		step_from_2 = step_from
+		step_from = current
 	flip_guard = GuardAI.player_cell(G.GAME)
 
 # A head-on can freeze two bots between cell centers: no request runs
@@ -516,6 +540,8 @@ func reverse_step() -> void:
 	queue_wait_time = 0.0
 	waiting_for_bot = false
 	waiting_on = null
+	step_from = Vector2i(-1, -1)
+	step_from_2 = Vector2i(-1, -1)
 	flip_guard = Vector2i(-1, -1)
 	if x_offset != 0:
 		x_offset -= signi(x_offset) * mini(absi(x_offset), move_speed)
@@ -536,8 +562,17 @@ func try_detour() -> void:
 	var candidates:Array[Vector2i] = GuardAI.rank_actions(G.GAME, self)
 	# Plain neighbour steps are last-resort fallbacks: when a head-on
 	# blocks the only ranked action, any legal step aside breaks the
-	# meeting - the next decision re-targets the player anyway.
-	for direction:Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+	# meeting - the next decision re-targets the player anyway. They are
+	# tried closest to the player first so an escape step never looks
+	# like running away.
+	var player:Vector2i = GuardAI.player_cell(G.GAME)
+	var fallbacks:Array[Vector2i] = [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
+	if player.x >= 0:
+		fallbacks.sort_custom(func(a:Vector2i, b:Vector2i) -> bool:
+			var da:int = absi(current.x + a.x - player.x) + absi(current.y + a.y - player.y)
+			var db:int = absi(current.x + b.x - player.x) + absi(current.y + b.y - player.y)
+			return da < db)
+	for direction:Vector2i in fallbacks:
 		if not candidates.has(direction):
 			candidates.append(direction)
 	for direction:Vector2i in candidates:
@@ -698,6 +733,22 @@ func process_bot(delta: float) -> void:
 				try_drop_gold(left_cell)
 	else:
 		gold_last_cell = Vector2i(xi, yi)
+
+	# Glued pair safety net: two overlapping standing bodies must separate
+	# at once instead of waiting for a decision cycle. The loser steps
+	# aside; the winner keeps its route.
+	if state != STATE_FALLING and state != STATE_TRAPPED and x_offset == 0 and y_offset == 0:
+		var glued:Bot_class = glued_neighbor()
+		if glued != null:
+			glue_time += delta
+			if glue_time >= 0.25:
+				glue_time = 0.0
+				if chase_priority(glued) > 0:
+					yield_to(glued)
+		else:
+			glue_time = 0.0
+	else:
+		glue_time = 0.0
 
 	if state != STATE_FALLING and priority_step_complete():
 		if wait_for_priority_faller():
