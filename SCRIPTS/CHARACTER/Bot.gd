@@ -35,6 +35,11 @@ var ai_direction:Vector2i = Vector2i.ZERO
 @export var detour_wait_seconds:float = 0.6
 var queue_wait_time:float = 0.0
 var detour_cells:Array[Vector2i] = []
+# A body parked at its cell centre with no step planned is a wall in
+# practice. The waiter gives its own step up after a longer grace instead
+# of freezing behind it forever; the parked bot itself never moves.
+var frozen_wait_time:float = 0.0
+var frozen_wait_pos:Vector2 = Vector2(-1, -1)
 # Temporary side step when a falling bot has priority over a ladder user.
 var priority_target:Vector2i = Vector2i(-1, -1)
 var priority_faller:Bot_class = null
@@ -542,11 +547,49 @@ func update_ai_direction() -> void:
 # mid-step, so the queue machinery never gets a chance to break the tie.
 # The bot further from the player slides back to its own center and yields
 # from there; the winner then completes its step.
+# A parked body (centre-aligned, no step planned, standing still) blocks a
+# narrow passage exactly like a wall. Standing at a wall stays authentic, so
+# the parked bot is left alone - but the bot waiting BEHIND it must not wait
+# forever: after a longer grace the waiter gives up its own step and picks a
+# new route. This closes the "two bots frozen after climbing out of the pits"
+# shape, where neither side owns a reservation any more.
+func try_release_from_frozen(blocker:Character_class, delta:float) -> bool:
+	if not (blocker is Bot_class):
+		frozen_wait_time = 0.0
+		frozen_wait_pos = Vector2(-1, -1)
+		return false
+	var parked:Bot_class = blocker as Bot_class
+	if parked.x_offset != 0 or parked.y_offset != 0 or parked.ai_direction != Vector2i.ZERO:
+		frozen_wait_time = 0.0
+		frozen_wait_pos = Vector2(-1, -1)
+		return false
+	if parked.position != frozen_wait_pos or parked.state == STATE_FALLING:
+		frozen_wait_pos = parked.position
+		frozen_wait_time = 0.0
+		return false
+	frozen_wait_time += delta
+	if frozen_wait_time < detour_wait_seconds * 2.0:
+		return false
+	frozen_wait_time = 0.0
+	frozen_wait_pos = Vector2(-1, -1)
+	G.GAME.clear_bot_step(self)
+	# Take the next ranked step that is free right now; the parked cell is
+	# a wall, so it is skipped automatically. Only when nothing is free is
+	# the whole step dropped.
+	if x_offset == 0 and y_offset == 0:
+		try_detour()
+		if ai_target_cell != Vector2i(-1, -1):
+			return true
+	reverse_step()
+	return true
+
 func reverse_step() -> void:
 	# The whole step is given up - the side-step priority must go with it.
 	# A leftover priority_target would park update_ai_direction in its
 	# early return forever (the step it waits for is no longer moving).
 	clear_priority_step()
+	frozen_wait_time = 0.0
+	frozen_wait_pos = Vector2(-1, -1)
 	ai_target_cell = Vector2i(-1, -1)
 	ai_direction = Vector2i.ZERO
 	G.GAME.clear_bot_step(self)
@@ -829,6 +872,8 @@ func process_bot(delta: float) -> void:
 			if queue_wait_time >= detour_wait_seconds:
 				try_detour()
 				queue_wait_time = 0.0
+			elif try_release_from_frozen(waiting_on, delta):
+				return
 			if not waiting_for_bot:
 				ANIM.pause()
 			waiting_for_bot = true
@@ -868,12 +913,9 @@ func process_bot(delta: float) -> void:
 				var priority:int = chase_priority(blocker)
 				if priority > 0 or (priority == 0 and get_instance_id() > blocker.get_instance_id()):
 					reverse_step()
-				elif blocker.x_offset == 0 and blocker.y_offset == 0 and blocker.ai_direction == Vector2i.ZERO:
-					# A blocker parked at its centre (standing at a wall
-					# or on a stale step) must not park the winner
-					# forever: slide back and let the next decision
-					# find another way.
-					reverse_step()
+			# A winner may also lose time against a parked body: the
+			# longer grace releases it, once, from the same blocker.
+			try_release_from_frozen(blocker, delta)
 			return
 	if waiting_for_bot:
 		waiting_for_bot = false

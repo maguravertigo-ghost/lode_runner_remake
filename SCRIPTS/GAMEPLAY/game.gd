@@ -531,6 +531,8 @@ func open_pause_menu() -> void:
 	if menu_active or flow_busy or get_tree().paused or pause_input_lock > 0.0:
 		return
 	get_tree().paused = true
+	# Effects belong to the live game: falling and shot sounds stop with it.
+	music.stop_all_sfx()
 	if is_instance_valid(pause_menu):
 		pause_menu.open()
 
@@ -1454,21 +1456,48 @@ func start_camera_intro() -> void:
 	Player_link.face_dir = 1
 	Player_link.Body.scale.x = -1
 	CAM_link.start_position()
+	# Whole pixels: a fractional camera makes the tile grid shimmer.
+	CAM_link.position = CAM_link.position.round()
 	var target:Vector2 = CAM_link.position
 	var speed:float = maxf(camera_sweep_speed, 1.0)
 	var sweep:Tween = create_tween()
-	var points:Array[Vector2] = [
-		Vector2(CAM_link.R_bound, target.y),
-		Vector2(CAM_link.R_bound, CAM_link.T_bound),
-		Vector2(CAM_link.L_bound, CAM_link.T_bound),
-		Vector2(CAM_link.L_bound, CAM_link.B_bound),
-		target,
-	]
+	# The reveal only ever moves along the room borders - horizontal and
+	# vertical legs, never a diagonal. The corner nearest to the player is
+	# entered on a straight line, then one full loop walks all four edges,
+	# then the camera comes back to the player view, again one axis at a
+	# time. A player in the upper-left corner therefore sees the room
+	# right, down, left, up and back; from the lower-right it is the
+	# mirrored loop. Every player position gets the whole room.
+	var near_left:bool = absf(target.x - CAM_link.L_bound) <= absf(target.x - CAM_link.R_bound)
+	var near_top:bool = absf(target.y - CAM_link.T_bound) <= absf(target.y - CAM_link.B_bound)
+	var corner_x:float = CAM_link.L_bound if near_left else CAM_link.R_bound
+	var corner_y:float = CAM_link.T_bound if near_top else CAM_link.B_bound
+	var far_x:float = CAM_link.R_bound if near_left else CAM_link.L_bound
+	var far_y:float = CAM_link.B_bound if near_top else CAM_link.T_bound
+	var points:Array[Vector2] = []
+	# Enter the corner vertically first so the loop's first leg does not
+	# retrace the approach.
+	points.append(Vector2(target.x, corner_y))
+	points.append(Vector2(corner_x, corner_y))
+	points.append(Vector2(far_x, corner_y))
+	points.append(Vector2(far_x, far_y))
+	points.append(Vector2(corner_x, far_y))
+	points.append(Vector2(corner_x, corner_y))
+	# Back to the player: horizontal first, then the final vertical leg.
+	points.append(Vector2(target.x, corner_y))
+	points.append(target)
 	var previous:Vector2 = target
 	for point:Vector2 in points:
-		var duration:float = maxf(previous.distance_to(point) / speed, 0.001)
-		sweep.tween_property(CAM_link, "position", point, duration)
-		previous = point
+		var destination:Vector2 = point.round()
+		# Zero-length legs (player already on that border) are skipped so
+		# the sweep never stutters or doubles back on itself.
+		if destination == previous:
+			continue
+		var duration:float = maxf(previous.distance_to(destination) / speed, 0.001)
+		var from:Vector2 = previous
+		sweep.tween_method(func(value:float) -> void:
+			CAM_link.position = from.lerp(destination, value).round(), 0.0, 1.0, duration)
+		previous = destination
 	await sweep.finished
 	CAM_link.update_Dead_Zone()
 	gameplay_active = true

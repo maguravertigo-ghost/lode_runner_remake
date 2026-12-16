@@ -401,7 +401,11 @@ func process_falling(delta: float) -> void:
 	# The side column counts too when the body is off-center: a diagonal
 	# landing on another bot must rest on its head, never inside it.
 	var head_support:bool = G.GAME.trapped_bot_at(Vector2i(xi, yi + 1)) or G.GAME.bot_head_at(Vector2i(xi, yi + 1), self) != null
-	if not head_support and x_offset != 0:
+	# The side column only counts while the body still hangs over it AND is
+	# not already walking away from it: otherwise a character who runs off
+	# a bot's head keeps landing on the head it just left and hovers over
+	# empty air (the "as if another bot stood there" bug).
+	if not head_support and x_offset != 0 and (x_dir == 0 or signi(x_dir) == signi(x_offset)):
 		var side_xi:int = xi + signi(x_offset)
 		head_support = G.GAME.trapped_bot_at(Vector2i(side_xi, yi + 1)) or G.GAME.bot_head_at(Vector2i(side_xi, yi + 1), self) != null
 	if y_offset >= 0 and (is_solid_cell(xi, yi + 1) or head_support):

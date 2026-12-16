@@ -256,3 +256,14 @@ centre (waiting at a wall is still authentic) no longer parks the winner in
 front of it - after the same 0.6s wait the winner slides back and re-decides.
 Wall stops and the brick-pocket trap are untouched: a parked guard keeps its
 place; only the bot stuck BEHIND it finds another way.
+
+## Parked bodies
+
+A guard standing at a wall is authentic and keeps its place - but a guard
+waiting BEHIND such a body used to wait forever: neither side owns a
+reservation any more, so the wait graph had no cycle to break (the shape seen
+after both bots climbed out of the pits). The waiter now measures the blocker:
+a body that stays centre-aligned with no step planned is a wall, and after
+twice the detour delay the waiter releases itself - it takes the next ranked
+free step, and only when nothing is free does it drop the step entirely. The
+parked guard is never moved by this rule.
