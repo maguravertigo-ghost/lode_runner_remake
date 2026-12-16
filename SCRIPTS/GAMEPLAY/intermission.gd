@@ -71,6 +71,12 @@ func begin(layer:TileMapLayer, gold_count:int, bot_count:int, taken:bool = false
 	for cell:Vector2i in layer.get_used_cells():
 		if cell.x == hero_cell.x - 1 and layer.get_cell_atlas_coords(cell).x == G.Tile.LADDER:
 			ladder_top = mini(ladder_top, cell.y)
+			# The victory ladder blinks yellow exactly like the revealed
+			# exit ladder in the game room - the celebration stage keeps
+			# its colour while the score counts up.
+			var ladder_sprite:AnimatedSprite2D = sprite_from_scene(G.Object_SRC, "win_ladder")
+			ladder_sprite.position = cell_center(cell)
+			ladder_sprite.z_index = 900 # the climbing hero stays on top
 	top_y = cell_center(Vector2i(hero_cell.x - 1, ladder_top - 1)).y
 	# The ladder's top block stands in the brick row the hero celebrates
 	# on. The taken secret item drops onto the top of the third brick to

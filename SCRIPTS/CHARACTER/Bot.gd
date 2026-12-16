@@ -463,12 +463,22 @@ func update_ai_direction() -> void:
 		flip_guard = Vector2i(-1, -1)
 		return
 	if priority_target != Vector2i(-1, -1):
-		if not priority_step_complete() or wait_for_priority_faller():
+		if not priority_step_complete():
+			# A reversed or re-routed side step must not park the bot
+			# forever: once it stands centred and no longer heads for the
+			# priority target, the stale priority is dropped and the
+			# normal decision runs again.
+			if x_offset != 0 or y_offset != 0 or ai_target_cell == priority_target:
+				return
+			clear_priority_step()
+			G.GAME.clear_bot_step(self)
+		elif wait_for_priority_faller():
 			return
-		clear_priority_step()
-		G.GAME.clear_bot_step(self)
-		ai_target_cell = Vector2i(-1, -1)
-		ai_direction = Vector2i.ZERO
+		else:
+			clear_priority_step()
+			G.GAME.clear_bot_step(self)
+			ai_target_cell = Vector2i(-1, -1)
+			ai_direction = Vector2i.ZERO
 	if x_offset != 0 or y_offset != 0:
 		# Finish the current cell step first. The original re-decides every
 		# tick; at cell granularity the decision is taken at the cell center.
@@ -533,6 +543,10 @@ func update_ai_direction() -> void:
 # The bot further from the player slides back to its own center and yields
 # from there; the winner then completes its step.
 func reverse_step() -> void:
+	# The whole step is given up - the side-step priority must go with it.
+	# A leftover priority_target would park update_ai_direction in its
+	# early return forever (the step it waits for is no longer moving).
+	clear_priority_step()
 	ai_target_cell = Vector2i(-1, -1)
 	ai_direction = Vector2i.ZERO
 	G.GAME.clear_bot_step(self)
@@ -853,6 +867,12 @@ func process_bot(delta: float) -> void:
 				queue_wait_time = 0.0
 				var priority:int = chase_priority(blocker)
 				if priority > 0 or (priority == 0 and get_instance_id() > blocker.get_instance_id()):
+					reverse_step()
+				elif blocker.x_offset == 0 and blocker.y_offset == 0 and blocker.ai_direction == Vector2i.ZERO:
+					# A blocker parked at its centre (standing at a wall
+					# or on a stale step) must not park the winner
+					# forever: slide back and let the next decision
+					# find another way.
 					reverse_step()
 			return
 	if waiting_for_bot:

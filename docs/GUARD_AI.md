@@ -236,3 +236,23 @@ PIT tile itself as a floor — support must come from below (solid ground, a
 ladder for the climb-down case, or a bot's head). The authentic "climb down a
 ladder from inside a false brick" keeps working: standing inside a false
 brick above a ladder is legal support, and the down-key starts the descent.
+
+## Frozen pair (stale side-step priority)
+
+A guard stepping aside for a falling bot (`try_clear_falling_column`) sets a
+`priority_target`. If that side step was later given up (`reverse_step` after a
+head-on block, or a re-route through `try_detour`), the stale target used to
+park `update_ai_direction` in its early return forever: the step it waited for
+was no longer moving, so the guard stood still permanently - a second guard
+behind it waiting on the reservation queue froze with it. That is the
+"two bots stand on the pyramid" bug. Two guards repair it:
+
+- `reverse_step()` now clears the side-step priority with the rest of the step.
+- `update_ai_direction()` drops a stale priority once the guard stands centred
+  and no longer heads for `priority_target`, and resumes the normal decision.
+
+The head-on tie-break also releases the winner: a blocker that parks at its
+centre (waiting at a wall is still authentic) no longer parks the winner in
+front of it - after the same 0.6s wait the winner slides back and re-decides.
+Wall stops and the brick-pocket trap are untouched: a parked guard keeps its
+place; only the bot stuck BEHIND it finds another way.

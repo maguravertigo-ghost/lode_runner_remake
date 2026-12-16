@@ -249,7 +249,14 @@ func process_shot(delta:float) -> void:
 		G.GAME.GOLD_get(self, Vector2i(xi, yi - 1))
 
 	if x_offset == 0 and y_offset == 0 and after_shot_delay == 0 and ANIM.anim_speed == 0 and not G.GAME.dissolving_holes.has(shot_cell):
-		enter_state(TEMP_STATE)
+		# A shot is fired standing still, so the hero comes back to the
+		# idle pose - idle frame 0, never a run frame. From there he can
+		# start running or shoot again. Only a tube shot returns to the
+		# bar grab state: it carries the tube drop mechanics.
+		if TEMP_STATE == STATE_WALK_TUBE or current_cell == G.Tile.TUBE:
+			enter_state(STATE_WALK_TUBE)
+		else:
+			enter_state(STATE_IDLE)
 		ANIM.pause()
 		shot_delay = shot_delay_MAX
 		if shot_delay == 0:
