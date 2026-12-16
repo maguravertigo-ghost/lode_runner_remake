@@ -40,6 +40,12 @@ var detour_cells:Array[Vector2i] = []
 # of freezing behind it forever; the parked bot itself never moves.
 var frozen_wait_time:float = 0.0
 var frozen_wait_pos:Vector2 = Vector2(-1, -1)
+# Watchdog: a guard that has not left its cell for a long time while the
+# ranking wants a step the terrain allows is not "thinking" - a wait state
+# lost its partner. It drops every wait and steps again.
+@export var stuck_stand_seconds:float = 1.2
+var stuck_time:float = 0.0
+var stuck_cell:Vector2i = Vector2i(-1, -1)
 # Temporary side step when a falling bot has priority over a ladder user.
 var priority_target:Vector2i = Vector2i(-1, -1)
 var priority_faller:Bot_class = null
@@ -553,6 +559,65 @@ func update_ai_direction() -> void:
 # forever: after a longer grace the waiter gives up its own step and picks a
 # new route. This closes the "two bots frozen after climbing out of the pits"
 # shape, where neither side owns a reservation any more.
+# Standing at a wall is authentic and must survive this rule: the step the
+# ranking wants is checked against the terrain and the bot pathfinder first.
+# Only a wanted AND legal step that the bot keeps not taking is forced, and
+# it still has to win the ordinary reservation, so two guards can never be
+# pushed into the same cell.
+func watchdog_release(delta:float) -> bool:
+	if state == STATE_FALLING or state == STATE_TRAPPED or state == STATE_DIE or state == STATE_RESPAWN:
+		stuck_time = 0.0
+		stuck_cell = Vector2i(-1, -1)
+		return false
+	if x_offset != 0 or y_offset != 0:
+		stuck_time = 0.0
+		stuck_cell = Vector2i(-1, -1)
+		return false
+	var cell:Vector2i = Vector2i(xi, yi)
+	if cell != stuck_cell:
+		stuck_cell = cell
+		stuck_time = 0.0
+		return false
+	stuck_time += delta
+	if stuck_time < stuck_stand_seconds:
+		return false
+	var direction:Vector2i = GuardAI.decide(G.GAME, self)
+	if direction == Vector2i.ZERO:
+		stuck_time = 0.0
+		return false
+	var target:Vector2i = cell + direction
+	if target.y < G.GAME.visible_top_row or target.y >= G.Rows or target.x < 0 or target.x >= G.Columns:
+		stuck_time = 0.0
+		return false
+	var tile:int = G.GAME.GRID[target.y][target.x]
+	if tile == G.Tile.BRICKS or tile == G.Tile.SOLID:
+		stuck_time = 0.0
+		return false
+	if not G.GAME.bot_pathfinder.can_step(G.GAME, cell, target):
+		stuck_time = 0.0
+		return false
+	# Every wait is suspect now: drop them all and take the ranked step.
+	stuck_time = 0.0
+	clear_priority_step()
+	frozen_wait_time = 0.0
+	frozen_wait_pos = Vector2(-1, -1)
+	queue_wait_time = 0.0
+	glue_time = 0.0
+	unsupported_time = 0.0
+	waiting_for_bot = false
+	waiting_on = null
+	detour_cells.clear()
+	G.GAME.clear_bot_step(self)
+	ai_target_cell = Vector2i(-1, -1)
+	ai_direction = Vector2i.ZERO
+	if not G.GAME.request_bot_step(self, target):
+		return false
+	ai_target_cell = target
+	ai_direction = direction
+	x_dir = direction.x
+	y_dir = direction.y
+	return true
+
 func try_release_from_frozen(blocker:Character_class, delta:float) -> bool:
 	if not (blocker is Bot_class):
 		frozen_wait_time = 0.0
@@ -810,6 +875,12 @@ func process_bot(delta: float) -> void:
 				try_drop_gold(left_cell)
 	else:
 		gold_last_cell = Vector2i(xi, yi)
+
+	# Watchdog runs before every wait branch below: whatever parked the bot
+	# (a reservation chain, a stale priority, a body that will never move),
+	# a long stand with a legal step available is broken here.
+	if watchdog_release(delta):
+		return
 
 	# Glued pair safety net: two overlapping standing bodies must separate
 	# at once instead of waiting for a decision cycle. The loser steps

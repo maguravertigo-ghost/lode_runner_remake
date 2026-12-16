@@ -267,3 +267,19 @@ a body that stays centre-aligned with no step planned is a wall, and after
 twice the detour delay the waiter releases itself - it takes the next ranked
 free step, and only when nothing is free does it drop the step entirely. The
 parked guard is never moved by this rule.
+
+## Stand watchdog
+
+A guard that stands at the foot of a ladder while the player is in the same
+row, with every cell between them free, is not following the heuristic: the
+ranking returns the direct chase there (verified in `tools/guard_ai_sim.py` for
+stage 36, both ladders). Such a stand comes from a wait state that lost its
+partner. Before every wait branch the guard now checks itself: the same cell
+for 1.2s, centre-aligned, and the ranking's step legal by terrain and by the
+pathfinder - then every wait (priority, reservation, frozen blocker, glue) is
+dropped, the step wins the ordinary reservation and the guard moves.
+
+The authentic stand is untouched: when the ranked step is a wall, a brick or
+stone, or leaves the playfield, the watchdog says nothing and the guard keeps
+standing. A guard standing at a wall, in a pocket, or in the brick trap still
+stands exactly where the original engine leaves it.
