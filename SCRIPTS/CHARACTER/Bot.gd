@@ -606,6 +606,16 @@ func try_drop_gold(cell:Vector2i) -> void:
 	if G.GAME.PATH_GRID[cell.y][cell.x] != G.EMPTY_CELL or G.GAME.GOLD_GRID[cell.y][cell.x] == G.Tile.GOLD:
 		gold_carry_steps = 1
 		return
+	# Never leave a box in the air: the cell below must hold it - brick,
+	# concrete or a ladder (the winning ladder counts as one). Anything
+	# else - empty space, a dug hole, a false brick - means the box would
+	# float, so the carry countdown simply ticks again on the next step.
+	var below_cell:int = G.EMPTY_CELL
+	if cell.y + 1 < G.Rows:
+		below_cell = G.GAME.GRID[cell.y + 1][cell.x]
+	if below_cell != G.Tile.BRICKS and below_cell != G.Tile.SOLID and below_cell != G.Tile.LADDER and below_cell != G.Tile.WIN_LADDER:
+		gold_carry_steps = 1
+		return
 	gold_pocket = 0
 	G.GAME.GOLD_create(cell)
 
@@ -614,7 +624,10 @@ func ensure_supported(delta:float) -> void:
 		unsupported_time = 0.0
 		return
 	# Inside a dug row, on a ladder or tube, the tile itself is the support.
-	if current_cell != G.EMPTY_CELL:
+	# A false brick (PIT) hides empty air and is never a floor of its own:
+	# a body inside it falls through unless real support sits below (solid
+	# ground, a ladder - the climb-down case - or a bot's head).
+	if current_cell != G.EMPTY_CELL and current_cell != G.Tile.PIT:
 		unsupported_time = 0.0
 		return
 	# A ladder below is real support too (walking across a ladder top must
@@ -678,7 +691,14 @@ func process_bot(delta: float) -> void:
 			is_empty_cell = false
 			if gold_pocket == 1:
 				gold_pocket = 0
-				G.GAME.GOLD_create(Vector2i(drop_cell.x, maxi(drop_cell.y - 1, 0)))
+				var corpse_cell:Vector2i = Vector2i(drop_cell.x, maxi(drop_cell.y - 1, 0))
+				# A dead bot must not stack a second box onto a cell that
+				# already holds gold - slide the drop one row up instead.
+				for _drop_try:int in range(2):
+					if G.GAME.GOLD_GRID[corpse_cell.y][corpse_cell.x] != G.Tile.GOLD:
+						break
+					corpse_cell.y = maxi(corpse_cell.y - 1, 0)
+				G.GAME.GOLD_create(corpse_cell)
 			enter_state(STATE_DIE)
 	# Считываем направления из глобальных флагов (установленных Controls_HUD)
 	if state == STATE_DIE:

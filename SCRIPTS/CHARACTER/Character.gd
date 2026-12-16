@@ -446,9 +446,14 @@ func process_falling(delta: float) -> void:
 					G.GAME.GRID[yi][xi] = G.Tile.SOLID
 					if !playable: # BOT case - if has gold~ in his posket
 						if (self as Bot_class).gold_pocket == 1:
-							var new_Gold_pos_index:Vector2i = Vector2i.ZERO
-							new_Gold_pos_index.x = xi
-							new_Gold_pos_index.y = yi - 1
+							var new_Gold_pos_index:Vector2i = Vector2i(xi, maxi(yi - 1, 0))
+							# A trapped bot must not stack a second box onto
+							# a cell that already holds gold - slide the drop
+							# one row up instead.
+							for _drop_try:int in range(2):
+								if G.GAME.GOLD_GRID[new_Gold_pos_index.y][new_Gold_pos_index.x] != G.Tile.GOLD:
+									break
+								new_Gold_pos_index.y = maxi(new_Gold_pos_index.y - 1, 0)
 							(self as Bot_class).gold_pocket = 0
 							G.GAME.GOLD_create(new_Gold_pos_index)
 						

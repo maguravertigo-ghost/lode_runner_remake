@@ -206,3 +206,33 @@ reversal made the bot march away from a standing player - and a dead end
 still gets its return. Detour fallbacks (blocked by another bot) are tried
 closest to the player first, and overlapping standing bodies are separated
 at once: the loser steps aside and the winner keeps its route.
+
+## Gold box rules (remake, user spec)
+
+The carry countdown (`gold_carry_steps`, 1..29) ticks **per cell transition**
+while the bot walks — never while it free-falls (a step off a ledge drops into
+the leaving cell; a falling body never drops). When the countdown expires the
+box is placed into the *leaving* cell, and only if **all** of these hold:
+
+1. the cell is empty (no terrain in `PATH_GRID` — ladder/tube/brick cells are
+   never occupied by a box),
+2. the cell holds **no gold already** (`GOLD_GRID` — boxes never stack),
+3. the cell **below** is real support — brick, concrete or a ladder (the
+   winning ladder counts as one). No box is ever left floating in the air:
+   over empty space, a dug hole or a false brick the countdown just ticks
+   again on the next step.
+
+If a check refuses the drop, `gold_carry_steps` resets to 1 — the periodic
+drop is mandatory (level 14 depends on it) and simply retries at the next
+step on supported ground. The forced drops (a bot crushed inside a restoring
+brick, a bot trapped in a dug hole) place the box in the cell above the body
+and also refuse a cell that already holds gold, sliding one row up instead.
+
+## False brick (PIT) standing semantics
+
+A false brick hides empty air: it is passable from every side and a body
+inside it must fall through. `ensure_supported` therefore never treats the
+PIT tile itself as a floor — support must come from below (solid ground, a
+ladder for the climb-down case, or a bot's head). The authentic "climb down a
+ladder from inside a false brick" keeps working: standing inside a false
+brick above a ladder is legal support, and the down-key starts the descent.
