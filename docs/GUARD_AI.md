@@ -294,3 +294,22 @@ with the player in plain sight in their row. After twice the stand grace
 step and takes the first ranked action whose cell holds no other bot body.
 Bodies are still never shared, so the step can only separate the pair, never
 merge it; the hero is not an obstacle at all - a guard may always charge him.
+
+## Hole exits and head-on reversals
+
+Two guards froze when one climbed out of a hole exactly as the other walked
+through the exit cell. Three reasons, all in our own machinery (the original
+has neither reservations nor escape phases):
+
+- `STEP_OUT` picked its side from the terrain alone and then waited for that
+  cell forever. It now prefers a cell no body occupies, asks a body standing
+  there to move on (`nudge_body_away`) and, if the cell stays taken for 0.35s,
+  simply takes the other side.
+- `CLIMB` asked the body over the hole to step aside only while that body was
+  centred and idle; after 1.2s of being blocked the request bypasses the
+  reservation queue (`steal_bot_step`), so a body that never moves can no
+  longer seal a hole.
+- `reverse_step` slid back by a single movement step and then let the guard
+  decide again, so a head-on pair bounced into each other every 0.6s. The
+  reversal is now a continuous retract to the cell centre (one step a frame),
+  and the guard decides nothing until it stands clean in its own cell.

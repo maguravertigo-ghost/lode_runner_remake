@@ -40,6 +40,10 @@ var detour_cells:Array[Vector2i] = []
 # of freezing behind it forever; the parked bot itself never moves.
 var frozen_wait_time:float = 0.0
 var frozen_wait_pos:Vector2 = Vector2(-1, -1)
+# A reversal is a continuous slide back to the cell centre: the body has to
+# leave the contested cell before it decides again, otherwise two guards
+# bounce into each other over and over (the "glued pair" look).
+var retracting:bool = false
 # Watchdog: a guard that has not left its cell for a long time while the
 # ranking wants a step the terrain allows is not "thinking" - a wait state
 # lost its partner. It drops every wait and steps again.
@@ -75,10 +79,19 @@ var respawn_forward:bool = true
 @export var trapped_wait_seconds:float = 0.7
 @export var trapped_shake_step_seconds:float = 0.07
 @export var escape_pixel_seconds:float = 0.025
+# How long a climbing bot keeps asking a body over its hole to move on
+# before it forces the issue, and how long it waits for a side cell
+# before it simply picks the other side.
+@export var escape_clear_seconds:float = 1.2
+@export var escape_rechoose_seconds:float = 0.35
 
 enum EscapePhase { WAIT, SHAKE, CLIMB, STEP_OUT }
 var escape_phase:EscapePhase = EscapePhase.WAIT
 var escape_timer:float = 0.0
+# Blocked-by-a-body clock: a bot that just climbed out must never wait for
+# another body forever (that is the "one climbed out, the other walked
+# through the same cell, both froze" freeze).
+var escape_wait_time:float = 0.0
 var shake_step:int = 0
 var escape_direction:int = 0
 
@@ -140,12 +153,18 @@ func choose_escape_direction() -> int:
 	var preferred:int = -1 if Body.scale.x > 0 else 1
 	if is_instance_valid(G.Player) and G.Player.position.x != position.x:
 		preferred = -1 if G.Player.position.x < position.x else 1
-	# Prefer the player's side even if there is a hole below. If a bot is
-	# currently there, keep this direction and wait instead of going away.
+	# Prefer the player's side even if there is a hole below, and prefer a
+	# cell that no body occupies: stepping into a walking bot freezes both.
+	var open_side:int = 0
 	for direction:int in [preferred, -preferred]:
-		if escape_tile_open(Vector2i(xi + direction, yi - 1)):
+		var side:Vector2i = Vector2i(xi + direction, yi - 1)
+		if not escape_tile_open(side):
+			continue
+		if open_side == 0:
+			open_side = direction
+		if not bot_blocks_cell(side):
 			return direction
-	return 0
+	return open_side
 
 func process_trap_escape(delta:float) -> void:
 	match escape_phase:
@@ -173,10 +192,13 @@ func process_trap_escape(delta:float) -> void:
 		EscapePhase.CLIMB:
 			# Stay in the original hole until the whole exit has completed, so
 			# regeneration can still kill a bot waiting beneath another bot.
-			if not escape_cell_open(Vector2i(xi, yi - 1)):
-				request_clear_trap_top()
+			var hole_top:Vector2i = Vector2i(xi, yi - 1)
+			if not escape_cell_open(hole_top):
+				escape_wait_time += delta
+				request_clear_trap_top(escape_wait_time >= escape_clear_seconds)
 				ANIM.pause()
 				return
+			escape_wait_time = 0.0
 			ANIM.resume()
 			ANIM.process(delta)
 			escape_timer += delta
@@ -195,9 +217,22 @@ func process_trap_escape(delta:float) -> void:
 		EscapePhase.STEP_OUT:
 			if escape_direction == 0:
 				escape_direction = choose_escape_direction()
-			if escape_direction == 0 or not escape_cell_open(Vector2i(xi + escape_direction, yi - 1)):
+			if escape_direction == 0:
 				ANIM.pause()
 				return
+			var side_cell:Vector2i = Vector2i(xi + escape_direction, yi - 1)
+			if not escape_cell_open(side_cell):
+				# A body is walking through the exit cell. Ask it to move on
+				# and, instead of waiting forever, simply take the other
+				# side after a short grace.
+				escape_wait_time += delta
+				nudge_body_away(side_cell, escape_wait_time >= escape_clear_seconds)
+				if escape_wait_time >= escape_rechoose_seconds:
+					escape_wait_time = 0.0
+					escape_direction = choose_escape_direction()
+				ANIM.pause()
+				return
+			escape_wait_time = 0.0
 			ANIM.resume()
 			ANIM.process(delta)
 			Body.scale.x = -escape_direction
@@ -227,35 +262,56 @@ func process_trap_escape(delta:float) -> void:
 # A bot standing on a trapped bot is legitimate support, but must move off
 # that support before the trapped bot can climb. Reserve a real side cell;
 # never let the two bodies pass through one another.
-func request_clear_trap_top() -> void:
-	var top:Vector2i = Vector2i(xi, yi - 1)
+# Ask the body standing on `cell` to step aside; the trapped bot below it
+# owns the hole and must be able to leave. `force` bypasses the reservation
+# queue once the wait has lasted long enough - the same rule the stand
+# watchdog uses, so a body that never moves can never seal a hole forever.
+func nudge_body_away(cell:Vector2i, force:bool) -> bool:
 	for other:Bot_class in G.GAME.BOTS_ARR:
 		if not is_instance_valid(other) or other == self:
 			continue
 		if other.state != STATE_IDLE and other.state != STATE_WALK_FLOOR and other.state != STATE_FALLING:
 			continue
-		if other.xi != top.x or other.yi != top.y or other.x_offset != 0 or other.y_offset != 0:
+		if other.xi != cell.x or other.yi != cell.y:
 			continue
 		if other.priority_target != Vector2i(-1, -1):
 			continue
+		# Only a centred body can be redirected; a body in the middle of its
+		# step finishes it first and is asked again on the next frame.
+		if other.x_offset != 0 or other.y_offset != 0:
+			continue
 		var preferred:int = -1 if is_instance_valid(G.Player) and G.Player.position.x < other.position.x else 1
 		for direction:int in [preferred, -preferred]:
-			var side:Vector2i = top + Vector2i(direction, 0)
-			if not G.GAME.bot_pathfinder.can_step(G.GAME, top, side) or other.bot_blocks_cell(side):
+			var side:Vector2i = cell + Vector2i(direction, 0)
+			if side.y < G.GAME.visible_top_row or side.y >= G.Rows or side.x < 0 or side.x >= G.Columns:
+				continue
+			if not G.GAME.bot_pathfinder.can_step(G.GAME, cell, side):
+				continue
+			if other.bot_blocks_cell(side):
 				continue
 			var tile:int = G.GAME.GRID[side.y][side.x]
 			if tile == G.Tile.BRICKS or tile == G.Tile.SOLID:
 				continue
-			if not G.GAME.request_bot_step(other, side):
+			var granted:bool = G.GAME.steal_bot_step(other, side) if force else G.GAME.request_bot_step(other, side)
+			if not granted:
 				continue
 			other.priority_target = side
 			other.priority_faller = null
 			other.ai_target_cell = side
 			other.ai_direction = Vector2i(direction, 0)
 			other.detour_cells.clear()
+			other.waiting_on = null
+			other.waiting_for_bot = false
+			other.glue_time = 0.0
+			other.frozen_wait_time = 0.0
 			if other.state == STATE_FALLING:
 				other.enter_state(STATE_WALK_FLOOR)
-			return
+			other.ANIM.resume()
+			return true
+	return false
+
+func request_clear_trap_top(force:bool = false) -> void:
+	nudge_body_away(Vector2i(xi, yi - 1), force)
 
 func blocking_bot(direction:Vector2) -> Bot_class:
 	if direction == Vector2.ZERO:
@@ -718,12 +774,30 @@ func reverse_step() -> void:
 	step_from = Vector2i(-1, -1)
 	step_from_2 = Vector2i(-1, -1)
 	flip_guard = Vector2i(-1, -1)
+	# Slide the whole way back to the centre over the next few frames (a
+	# couple of pixels a frame) instead of one nudge per wait cycle.
+	retracting = x_offset != 0 or y_offset != 0
+
+# Move the body back to its own cell centre, one movement step per frame.
+func process_retract() -> void:
+	ANIM.pause()
+	var done:bool = true
 	if x_offset != 0:
-		x_offset -= signi(x_offset) * mini(absi(x_offset), move_speed)
-		position.x = x + x_offset
+		if absi(x_offset) <= move_speed:
+			x_offset = 0
+		else:
+			x_offset -= signi(x_offset) * move_speed
+			done = false
 	if y_offset != 0:
-		y_offset -= signi(y_offset) * mini(absi(y_offset), move_speed)
-		position.y = y + y_offset
+		if absi(y_offset) <= move_speed:
+			y_offset = 0
+		else:
+			y_offset -= signi(y_offset) * move_speed
+			done = false
+	position.x = x + x_offset
+	position.y = y + y_offset
+	if done:
+		retracting = false
 
 # The original has no detours: a blocked step is a stand-still until the way
 # clears. Our reservation queue can deadlock instead, so after the wait the
@@ -877,6 +951,7 @@ func process_bot(delta: float) -> void:
 			enter_state(STATE_DIE)
 	# Считываем направления из глобальных флагов (установленных Controls_HUD)
 	if state == STATE_DIE:
+		retracting = false
 		clear_priority_step()
 		G.GAME.clear_bot_step(self)
 		detour_cells.clear()
@@ -913,6 +988,11 @@ func process_bot(delta: float) -> void:
 				process_respawn(delta)
 				return
 	
+	# A reversal owns the bot until it is back on its centre.
+	if retracting:
+		process_retract()
+		return
+
 	# Movement is grid-aligned but xi/yi change at the cell boundary. Wait
 	# until the visual center is reached before collecting a gold piece.
 	if x_offset == 0 and y_offset == 0 and gold_pocket == 0:
