@@ -182,12 +182,18 @@ func track_length(track:int) -> float:
 		return 0.0
 	return (streams[track] as AudioStream).get_length()
 
-# Pausing the game silences the gameplay effects at once: a falling or shot
-# sound must not keep ringing over the pause window. The music is untouched.
-func stop_all_sfx() -> void:
+# Pausing the game freezes the gameplay effects where they are: a falling
+# or shot sound must not keep ringing over the pause window, and it must
+# carry on from the very same sample when the game resumes. The music is
+# untouched - it keeps playing over the pause window.
+func pause_all_sfx() -> void:
 	for player:AudioStreamPlayer in sfx_players:
-		player.stop()
-		player.set_meta("sfx_priority", 0)
+		if player.playing:
+			player.stream_paused = true
+
+func resume_all_sfx() -> void:
+	for player:AudioStreamPlayer in sfx_players:
+		player.stream_paused = false
 
 # Menu theme: one-shot with a rest, then again from the beginning.
 func play_menu() -> void:

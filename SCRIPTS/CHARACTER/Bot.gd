@@ -44,6 +44,11 @@ var frozen_wait_pos:Vector2 = Vector2(-1, -1)
 # ranking wants a step the terrain allows is not "thinking" - a wait state
 # lost its partner. It drops every wait and steps again.
 @export var stuck_stand_seconds:float = 1.2
+# Twice as long and every reservation is ignored for one step: the queue
+# and the claims are our own invention (the original engine has none), so a
+# guard may walk through them rather than stand forever. Bodies are still
+# respected - the target must hold no other bot.
+@export var desperate_stand_seconds:float = 2.4
 var stuck_time:float = 0.0
 var stuck_cell:Vector2i = Vector2i(-1, -1)
 # Temporary side step when a falling bot has priority over a ladder user.
@@ -586,17 +591,28 @@ func watchdog_release(delta:float) -> bool:
 		stuck_time = 0.0
 		return false
 	var target:Vector2i = cell + direction
-	if target.y < G.GAME.visible_top_row or target.y >= G.Rows or target.x < 0 or target.x >= G.Columns:
+	if not step_is_open(cell, target):
 		stuck_time = 0.0
 		return false
-	var tile:int = G.GAME.GRID[target.y][target.x]
-	if tile == G.Tile.BRICKS or tile == G.Tile.SOLID:
-		stuck_time = 0.0
-		return false
-	if not G.GAME.bot_pathfinder.can_step(G.GAME, cell, target):
-		stuck_time = 0.0
-		return false
-	# Every wait is suspect now: drop them all and take the ranked step.
+	var desperate:bool = stuck_time >= desperate_stand_seconds
+	if desperate:
+		# Nothing on the ranking worked for two and a half seconds - the
+		# reservations are the only thing left to blame. Take the first
+		# ranked action that is free of bodies and step through the queue.
+		target = cell + direction
+		var picked:Vector2i = Vector2i.ZERO
+		for candidate:Vector2i in ranked_steps(cell, direction):
+			var free_cell:Vector2i = cell + candidate
+			if not step_is_open(cell, free_cell):
+				continue
+			if not step_is_body_free(free_cell):
+				continue
+			picked = candidate
+			target = free_cell
+			break
+		if picked == Vector2i.ZERO:
+			return false
+	# Every wait is suspect now: drop them all and take the step.
 	stuck_time = 0.0
 	clear_priority_step()
 	frozen_wait_time = 0.0
@@ -610,13 +626,50 @@ func watchdog_release(delta:float) -> bool:
 	G.GAME.clear_bot_step(self)
 	ai_target_cell = Vector2i(-1, -1)
 	ai_direction = Vector2i.ZERO
-	if not G.GAME.request_bot_step(self, target):
+	var granted:bool = G.GAME.steal_bot_step(self, target) if desperate else G.GAME.request_bot_step(self, target)
+	if not granted:
 		return false
 	ai_target_cell = target
-	ai_direction = direction
-	x_dir = direction.x
-	y_dir = direction.y
+	ai_direction = target - cell
+	x_dir = ai_direction.x
+	y_dir = ai_direction.y
+	ANIM.resume()
 	return true
+
+# Terrain leaves only one answer here: a ranked step into a wall, a brick or
+# stone, or off the playfield, is the authentic stand and stays allowed.
+func step_is_open(cell:Vector2i, target:Vector2i) -> bool:
+	if target.y < G.GAME.visible_top_row or target.y >= G.Rows or target.x < 0 or target.x >= G.Columns:
+		return false
+	var tile:int = G.GAME.GRID[target.y][target.x]
+	if tile == G.Tile.BRICKS or tile == G.Tile.SOLID:
+		return false
+	return G.GAME.bot_pathfinder.can_step(G.GAME, cell, target)
+
+func step_is_body_free(target:Vector2i) -> bool:
+	var center:Vector2 = G.GAME.get_position_from_GRID_indexes(target)
+	for other:Bot_class in G.GAME.BOTS_ARR:
+		if other == self or not is_instance_valid(other) or other.state == STATE_DIE or other.state == STATE_RESPAWN:
+			continue
+		if absf(other.position.x - center.x) < G.BOT_COLLISION_SIZE and absf(other.position.y - center.y) < G.BOT_COLLISION_SIZE:
+			return false
+	return true
+
+# Ranked actions first, then the plain neighbour steps closest to the player.
+func ranked_steps(cell:Vector2i, preferred:Vector2i) -> Array[Vector2i]:
+	var steps:Array[Vector2i] = GuardAI.rank_actions(G.GAME, self)
+	steps.append(preferred)
+	var player:Vector2i = GuardAI.player_cell(G.GAME)
+	var fallbacks:Array[Vector2i] = [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
+	if player.x >= 0:
+		fallbacks.sort_custom(func(a:Vector2i, b:Vector2i) -> bool:
+			var da:int = absi(cell.x + a.x - player.x) + absi(cell.y + a.y - player.y)
+			var db:int = absi(cell.x + b.x - player.x) + absi(cell.y + b.y - player.y)
+			return da < db)
+	for fallback:Vector2i in fallbacks:
+		if not steps.has(fallback):
+			steps.append(fallback)
+	return steps
 
 func try_release_from_frozen(blocker:Character_class, delta:float) -> bool:
 	if not (blocker is Bot_class):

@@ -388,6 +388,22 @@ func request_bot_step(bot:Bot_class, target:Vector2i) -> bool:
 	bot.waiting_on = null
 	return true
 
+# The reservation queue and the cell claims are our own addition - the
+# original engine has none. A guard that has stood far too long may therefore
+# step through them: the target is cleared of foreign claims and queue
+# entries and handed to the caller. Bodies are checked by the caller, so two
+# guards can never be pushed into the same cell.
+func steal_bot_step(bot:Bot_class, target:Vector2i) -> bool:
+	bot_step_claims.erase(target)
+	if bot_step_queues.has(target):
+		bot_step_queues[target].erase(bot)
+		if bot_step_queues[target].is_empty():
+			bot_step_queues.erase(target)
+	bot_step_requests[bot] = target
+	bot_step_claims[target] = bot
+	bot.waiting_on = null
+	return true
+
 # True while a bot is parked on another bot (or on its reservation).
 func bot_waiting(bot:Bot_class) -> bool:
 	if not is_instance_valid(bot) or not is_instance_valid(bot.waiting_on):
@@ -531,13 +547,15 @@ func open_pause_menu() -> void:
 	if menu_active or flow_busy or get_tree().paused or pause_input_lock > 0.0:
 		return
 	get_tree().paused = true
-	# Effects belong to the live game: falling and shot sounds stop with it.
-	music.stop_all_sfx()
+	# Effects belong to the live game: falling and shot sounds freeze with
+	# it and continue from the same sample on resume.
+	music.pause_all_sfx()
 	if is_instance_valid(pause_menu):
 		pause_menu.open()
 
 func on_pause_resume() -> void:
 	get_tree().paused = false
+	music.resume_all_sfx()
 	pause_input_lock = 0.2
 	if is_instance_valid(pause_menu):
 		pause_menu.hide()
@@ -547,6 +565,8 @@ func on_pause_exit() -> void:
 		return
 	pause_leaving = true
 	get_tree().paused = false
+	# Leaving through EXIT must not leave the effects frozen for the next run.
+	music.resume_all_sfx()
 	if is_instance_valid(pause_menu):
 		pause_menu.hide()
 	if is_instance_valid(options_menu):

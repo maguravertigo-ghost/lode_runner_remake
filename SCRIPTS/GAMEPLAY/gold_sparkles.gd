@@ -54,9 +54,9 @@ const BURST_CYCLE:float = BURST_OUT + BURST_RIM + BURST_IN
 # The glints die out this far from the hero (a fraction of the ring), so
 # they never pop out on his body when the inward slide ends.
 const BURST_FADE_INNER:float = 0.25
-# The hero's node sits at the top-left of his cell; the burst is centred
-# on his body.
-const BURST_CENTER:Vector2 = Vector2(8.0, 8.0)
+# A character node sits at the CENTRE of its cell (the sprite is drawn
+# centred on it), so the ring needs no offset at all.
+const BURST_CENTER:Vector2 = Vector2.ZERO
 const SHAKE_GRAVITY:float = 130.0
 const SHAKE_LIFT:float = 6.0
 var sources:Array[Dictionary] = []

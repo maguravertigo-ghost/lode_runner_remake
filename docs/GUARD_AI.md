@@ -283,3 +283,14 @@ The authentic stand is untouched: when the ranked step is a wall, a brick or
 stone, or leaves the playfield, the watchdog says nothing and the guard keeps
 standing. A guard standing at a wall, in a pocket, or in the brick trap still
 stands exactly where the original engine leaves it.
+
+## Desperate step
+
+The reservation queue and the cell claims do not exist in the original engine;
+they are ours. A guard can therefore be parked by them in a way the original
+never allows - two guards side by side, each waiting for the other's claim,
+with the player in plain sight in their row. After twice the stand grace
+(2.4s) the guard drops every wait, ignores the queue and the claims for one
+step and takes the first ranked action whose cell holds no other bot body.
+Bodies are still never shared, so the step can only separate the pair, never
+merge it; the hero is not an obstacle at all - a guard may always charge him.
