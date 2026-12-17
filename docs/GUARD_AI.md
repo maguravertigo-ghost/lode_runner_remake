@@ -313,3 +313,17 @@ has neither reservations nor escape phases):
   decide again, so a head-on pair bounced into each other every 0.6s. The
   reversal is now a continuous retract to the cell centre (one step a frame),
   and the guard decides nothing until it stands clean in its own cell.
+
+## Gold drop legality
+
+Every drop - on a step, when the bot falls into a hole, and when a brick
+crushing the bot kills it - goes through one test (`gold_can_drop`): the cell
+must be empty path (never a ladder, tube or false-brick cell), hold no box and
+stand on real support (brick, concrete, ladder or the winning ladder). The hole
+drop used to create the box without any test, which is how a pile ended up
+inside a ladder cell.
+
+When no cell is legal the bot keeps the box in its pocket. A bot crushed while
+carrying a box now respawns still carrying it and drops it at the first legal
+step, so a pile is never lost from the room (a lost pile makes the level
+unwinnable, because the player's counter can never reach the total).

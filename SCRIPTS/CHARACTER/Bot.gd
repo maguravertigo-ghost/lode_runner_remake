@@ -845,30 +845,41 @@ func try_detour() -> void:
 
 # GUARD_DROP_GOLD: the carry countdown ticks per cell transition; the box is
 # placed into the leaving cell when it expires and the cell is empty.
+# One legality test for every gold drop: the cell must be empty path (never
+# a ladder, tube or false brick cell), hold no box yet and stand on real
+# support - brick, concrete, a ladder or the winning ladder. A box can
+# therefore never appear inside a ladder or in mid-air.
+func gold_can_drop(cell:Vector2i) -> bool:
+	if cell.x < 0 or cell.x >= G.Columns or cell.y < 0 or cell.y >= G.Rows:
+		return false
+	if G.GAME.PATH_GRID[cell.y][cell.x] != G.EMPTY_CELL:
+		return false
+	if G.GAME.GOLD_GRID[cell.y][cell.x] == G.Tile.GOLD:
+		return false
+	if cell.y + 1 >= G.Rows:
+		return false
+	var below:int = G.GAME.GRID[cell.y + 1][cell.x]
+	return below == G.Tile.BRICKS or below == G.Tile.SOLID or below == G.Tile.LADDER or below == G.Tile.WIN_LADDER
+
+func gold_drop(cell:Vector2i) -> bool:
+	if not gold_can_drop(cell):
+		return false
+	gold_pocket = 0
+	G.GAME.GOLD_create(cell)
+	return true
+
+# Drop a carried box on the cell just left behind. The carry countdown only
+# ticks on real steps, so a bot that falls never unloads in mid-air; when no
+# cell is legal the box stays in the pocket for the next step (and leaves
+# the room with the bot if it never finds one).
 func try_drop_gold(cell:Vector2i) -> void:
 	gold_carry_steps -= 1
 	if gold_carry_steps > 0:
 		return
-	if cell.x < 0 or cell.x >= G.Columns or cell.y < 0 or cell.y >= G.Rows:
+	if not gold_drop(cell):
 		gold_carry_steps = 1
-		return
-	if G.GAME.PATH_GRID[cell.y][cell.x] != G.EMPTY_CELL or G.GAME.GOLD_GRID[cell.y][cell.x] == G.Tile.GOLD:
-		gold_carry_steps = 1
-		return
-	# Never leave a box in the air: the cell below must hold it - brick,
-	# concrete or a ladder (the winning ladder counts as one). Anything
-	# else - empty space, a dug hole, a false brick - means the box would
-	# float, so the carry countdown simply ticks again on the next step.
-	var below_cell:int = G.EMPTY_CELL
-	if cell.y + 1 < G.Rows:
-		below_cell = G.GAME.GRID[cell.y + 1][cell.x]
-	if below_cell != G.Tile.BRICKS and below_cell != G.Tile.SOLID and below_cell != G.Tile.LADDER and below_cell != G.Tile.WIN_LADDER:
-		gold_carry_steps = 1
-		return
-	gold_pocket = 0
-	G.GAME.GOLD_create(cell)
 
-func ensure_supported(delta:float) -> void:
+func ensure_supported(delta:float) -> void:func ensure_supported(delta:float) -> void:
 	if state != STATE_IDLE and state != STATE_WALK_FLOOR and state != STATE_WALK_LADDER and state != STATE_WALK_TUBE:
 		unsupported_time = 0.0
 		return
@@ -939,15 +950,20 @@ func process_bot(delta: float) -> void:
 			waiting_for_bot = false
 			is_empty_cell = false
 			if gold_pocket == 1:
-				gold_pocket = 0
 				var corpse_cell:Vector2i = Vector2i(drop_cell.x, maxi(drop_cell.y - 1, 0))
-				# A dead bot must not stack a second box onto a cell that
-				# already holds gold - slide the drop one row up instead.
-				for _drop_try:int in range(2):
-					if G.GAME.GOLD_GRID[corpse_cell.y][corpse_cell.x] != G.Tile.GOLD:
+				# Same legality rule as any other drop: an empty cell with
+				# real support. When none of the cells above the corpse takes
+				# the box, the bot keeps carrying it: it respawns with the box
+				# in the pocket and drops it at the first legal step, so a
+				# pile never vanishes from the room.
+				var corpse_dropped:bool = false
+				for _drop_try:int in range(3):
+					if gold_drop(corpse_cell):
+						corpse_dropped = true
 						break
 					corpse_cell.y = maxi(corpse_cell.y - 1, 0)
-				G.GAME.GOLD_create(corpse_cell)
+				if not corpse_dropped:
+					gold_carry_steps = 1
 			enter_state(STATE_DIE)
 	# Считываем направления из глобальных флагов (установленных Controls_HUD)
 	if state == STATE_DIE:

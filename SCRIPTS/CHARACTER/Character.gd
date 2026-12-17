@@ -450,16 +450,18 @@ func process_falling(delta: float) -> void:
 					G.GAME.GRID[yi][xi] = G.Tile.SOLID
 					if !playable: # BOT case - if has gold~ in his posket
 						if (self as Bot_class).gold_pocket == 1:
+							var trapped_bot:Bot_class = self as Bot_class
+							# The box goes on the cell above the hole, or on
+							# the first legal cell above it - never inside a
+							# ladder, never onto another box, never in the
+							# air. With nowhere legal to put it the bot keeps
+							# the box in its pocket and leaves the room with
+							# it, which is better than a floating pile.
 							var new_Gold_pos_index:Vector2i = Vector2i(xi, maxi(yi - 1, 0))
-							# A trapped bot must not stack a second box onto
-							# a cell that already holds gold - slide the drop
-							# one row up instead.
-							for _drop_try:int in range(2):
-								if G.GAME.GOLD_GRID[new_Gold_pos_index.y][new_Gold_pos_index.x] != G.Tile.GOLD:
+							for _drop_try:int in range(3):
+								if trapped_bot.gold_drop(new_Gold_pos_index):
 									break
 								new_Gold_pos_index.y = maxi(new_Gold_pos_index.y - 1, 0)
-							(self as Bot_class).gold_pocket = 0
-							G.GAME.GOLD_create(new_Gold_pos_index)
 						
 			else:
 				var below_cell:int = G.GAME.GRID[yi + 1][xi]
