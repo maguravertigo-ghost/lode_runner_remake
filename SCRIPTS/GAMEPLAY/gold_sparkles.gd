@@ -37,6 +37,26 @@ const STAR_SMALL_BLINK:float = 0.11
 # The trail glint pulse: strict intervals, one particle per pulse.
 const TRAIL_INTERVAL:float = 0.25
 const FRAME_SECONDS:float = 0.065
+# All-gold celebration: twelve glints burst out of the hero himself and
+# slide back in, again and again while the room is clear. The four clock
+# quarters carry the big glint (12, 3, 6 and 9 o'clock), the eight slots
+# in between the small twinkling one. The ring is 24px wide and rides
+# along with the hero, so "all piles are gone - head for the exit" reads
+# even with the music switched off.
+const BURST_COUNT:int = 12
+const BURST_RADIUS:float = 24.0
+const BURST_SECONDS:float = 3.6
+# One cycle: a fast burst out, a beat on the rim, a smooth slide back in.
+const BURST_OUT:float = 0.5
+const BURST_RIM:float = 0.45
+const BURST_IN:float = 0.55
+const BURST_CYCLE:float = BURST_OUT + BURST_RIM + BURST_IN
+# The glints die out this far from the hero (a fraction of the ring), so
+# they never pop out on his body when the inward slide ends.
+const BURST_FADE_INNER:float = 0.25
+# The hero's node sits at the top-left of his cell; the burst is centred
+# on his body.
+const BURST_CENTER:Vector2 = Vector2(8.0, 8.0)
 const SHAKE_GRAVITY:float = 130.0
 const SHAKE_LIFT:float = 6.0
 var sources:Array[Dictionary] = []
@@ -54,6 +74,11 @@ var shake_timer:float = 0.0
 # refreshed by the viewport's size_changed signal - no per-frame calls.
 var starfield:bool = false
 var view_size:Vector2 = Vector2(1152, 648)
+# All-gold burst state: the centre it hangs on, its running clock and the
+# time it still has to live.
+var burst_ref:WeakRef = null
+var burst_time:float = 0.0
+var burst_left:float = 0.0
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -88,12 +113,27 @@ func set_shake_emitter(source:Node2D) -> void:
 	shake_ref = weakref(source) if is_instance_valid(source) else null
 	shake_timer = randf_range(0.05, 0.2)
 
+# All piles collected: the celebration ring around the hero. It follows
+# him, repeats while it lives and stops by itself.
+func set_gold_burst(center:Node2D, seconds:float = BURST_SECONDS) -> void:
+	burst_ref = weakref(center) if is_instance_valid(center) else null
+	burst_time = 0.0
+	burst_left = maxf(seconds, BURST_CYCLE)
+	queue_redraw()
+
+func stop_gold_burst() -> void:
+	burst_ref = null
+	burst_left = 0.0
+	queue_redraw()
+
 # Drop every source and spark (level rebuild, menu exit).
 func clear_sparks() -> void:
 	sources.clear()
 	sparks.clear()
 	trail_ref = null
 	shake_ref = null
+	burst_ref = null
+	burst_left = 0.0
 	starfield = false
 	# The canvas keeps the last frame otherwise: redraw to erase.
 	queue_redraw()
@@ -184,6 +224,16 @@ func _process(delta:float) -> void:
 				var scatter:float = SHAKE_SPREAD * sqrt(randf())
 				var scatter_angle:float = randf_range(0.0, TAU)
 				sparks.append({"mode": 2, "pos": emitter.global_position + Vector2(0.0, -SHAKE_LIFT) + Vector2(cos(scatter_angle), sin(scatter_angle)) * scatter, "vel": Vector2(cos(angle), sin(angle)) * speed, "kind": randi_range(0, 1), "age": 0.0, "life": randf_range(0.6, 1.0)})
+	if burst_ref != null:
+		var burst_center:Node2D = burst_ref.get_ref() as Node2D
+		if not is_instance_valid(burst_center) or burst_center.is_queued_for_deletion() or not burst_center.is_visible_in_tree():
+			burst_ref = null
+			burst_left = 0.0
+		else:
+			burst_time += delta
+			burst_left -= delta
+			if burst_left <= 0.0:
+				burst_ref = null
 	for i:int in range(sparks.size() - 1, -1, -1):
 		var spark:Dictionary = sparks[i]
 		spark.age += delta
@@ -210,10 +260,14 @@ func _process(delta:float) -> void:
 		if spark.age >= count * FRAME_SECONDS:
 			sparks.remove_at(i)
 	# Redraw only while something is on screen (or just left it).
-	if had_sparks or not sparks.is_empty():
+	if had_sparks or not sparks.is_empty() or burst_ref != null:
 		queue_redraw()
 
 func _draw() -> void:
+	if burst_ref != null:
+		var burst_center:Node2D = burst_ref.get_ref() as Node2D
+		if is_instance_valid(burst_center) and burst_center.is_visible_in_tree():
+			_draw_gold_burst(to_local(burst_center.global_position) + BURST_CENTER)
 	# One transform fetch per frame instead of one per star.
 	var screen_to_local:Transform2D = (get_viewport().get_canvas_transform() * global_transform).affine_inverse()
 	for spark:Dictionary in sparks:
@@ -250,3 +304,44 @@ func _draw() -> void:
 		else:
 			frame = mini(int(spark.age / FRAME_SECONDS), count - 1)
 		draw_texture_rect_region(texture, Rect2(center - Vector2(size, size) / 2.0, Vector2(size, size)), Rect2(frame * size, 0, size, size), tint)
+
+# One frame of the celebration ring: the fast burst slows into the rim,
+# the glints start to fade just before touching it, then slide smoothly
+# back and vanish well before the hero's centre. Small glints twinkle on
+# top of their own looping animation.
+func _draw_gold_burst(center:Vector2) -> void:
+	var phase:float = fmod(burst_time, BURST_CYCLE)
+	var twinkle:bool = int(burst_time / STAR_SMALL_BLINK) % 2 == 1
+	for index:int in BURST_COUNT:
+		# 12 o'clock first, then clockwise: index 0, 3, 6 and 9 of twelve
+		# fall on the quarters and carry the big glint.
+		var angle:float = -PI * 0.5 + TAU * float(index) / float(BURST_COUNT)
+		var big:bool = index % 3 == 0
+		var radius:float = BURST_RADIUS
+		var alpha:float = 1.0
+		if phase < BURST_OUT:
+			var out_k:float = phase / BURST_OUT
+			radius = BURST_RADIUS * (1.0 - pow(1.0 - out_k, 3.0))
+			if out_k > 0.8:
+				# Already fading as the rim is reached.
+				alpha = lerpf(1.0, 0.75, (out_k - 0.8) / 0.2)
+		elif phase < BURST_OUT + BURST_RIM:
+			var rim_k:float = (phase - BURST_OUT) / BURST_RIM
+			radius = BURST_RADIUS
+			alpha = lerpf(0.75, 0.7, rim_k)
+		else:
+			var in_k:float = (phase - BURST_OUT - BURST_RIM) / BURST_IN
+			var eased:float = in_k * in_k * (3.0 - 2.0 * in_k)
+			radius = BURST_RADIUS * (1.0 - eased)
+			var alive:float = clampf((radius / BURST_RADIUS - BURST_FADE_INNER) / (1.0 - BURST_FADE_INNER), 0.0, 1.0)
+			alpha = 0.7 * alive
+		if not big and twinkle:
+			alpha *= 0.3
+		if alpha <= 0.01:
+			continue
+		var size:int = 13 if big else 7
+		var texture:Texture2D = DOT if big else STAR
+		var count:int = 4 if big else 2
+		var frame:int = int(burst_time / FRAME_SECONDS) % count
+		var position:Vector2 = center + Vector2(cos(angle), sin(angle)) * radius
+		draw_texture_rect_region(texture, Rect2(position - Vector2(size, size) / 2.0, Vector2(size, size)), Rect2(frame * size, 0, size, size), Color(1.0, 1.0, 1.0, alpha))
