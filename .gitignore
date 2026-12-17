@@ -9,3 +9,7 @@ export_presets.cfg
 # Mono-specific ignores
 .mono/
 data_*/
+
+# Godot editor cache and import metadata - regenerated on open, never
+# needed in git (they only add noise to every local commit).
+.godot/
