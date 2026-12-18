@@ -34,10 +34,10 @@ var room_size:Vector2i = Vector2i.ZERO
 var visible_top_row:int = 1
 
 # The last stage of the base game hands over to the congratulations room
-# instead of the next stage intro. The base game has 50 stages; while the
-# room is being tested the custom stage 51 plays that role - switch this
-# back to 50 once the scene is approved.
-const VICTORY_AFTER_LEVEL:int = 51
+# instead of the next stage intro. Clearing this stage ends the shipped
+# part of the game; the custom stages after it continue as usual, and the
+# level library wraps back to stage 1 when there is nothing left.
+const VICTORY_AFTER_LEVEL:int = 50
 var victory_room:VictoryRoom_class = null
 
 const START_LIVES:int = 90
