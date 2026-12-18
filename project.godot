@@ -26,7 +26,14 @@ Global="*res://SCRIPTS/GLOBAL/Global.gd"
 
 [display]
 
-window/stretch/mode="canvas_items"
+window/size/viewport_width=1152
+window/size/viewport_height=648
+; The whole frame is rendered at the fixed 1152x648 canvas and then blitted
+; to the window as one image. Scaling individual canvas items (what
+; canvas_items does) leaves hairline cracks between tiles at fractional
+; fullscreen scales; a single texture blit can not.
+window/stretch/mode="viewport"
+window/stretch/aspect="keep"
 
 [input]
 

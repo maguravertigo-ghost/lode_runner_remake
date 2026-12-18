@@ -146,13 +146,33 @@ func _load_sfx(sound_name:String) -> AudioStream:
 			return stream
 	return null
 
-# Cut a sounding effect (the fall whoosh stops the moment the feet land).
+# A hard stop in the middle of a sample clicks; a very short fade lands
+# the sound softly instead (the fall whoosh stops as the feet touch down).
+const STOP_FADE_SECONDS:float = 0.05
+
 func stop_sfx(sound_name:String) -> void:
 	if not sfx_streams.has(sound_name):
 		return
 	for player:AudioStreamPlayer in sfx_players:
 		if player.playing and player.stream == sfx_streams[sound_name]:
-			player.stop()
+			_fade_out_player(player)
+
+func _fade_out_player(player:AudioStreamPlayer) -> void:
+	_kill_fade(player)
+	var fade:Tween = create_tween()
+	fade.tween_property(player, "volume_db", -40.0, STOP_FADE_SECONDS)
+	fade.tween_callback(func() -> void:
+		player.stop()
+		player.volume_db = _volume_db(sfx_volume)
+		player.set_meta("sfx_fade", null))
+	player.set_meta("sfx_fade", fade)
+
+# The voice may be taken for another effect while its fade is running.
+func _kill_fade(player:AudioStreamPlayer) -> void:
+	var running:Tween = player.get_meta("sfx_fade", null) as Tween
+	if running != null and running.is_valid():
+		running.kill()
+	player.set_meta("sfx_fade", null)
 
 # One-shot sound effect by file name. Priority settles clashes: the floor
 # shot (2) outranks a gold pickup (1) and drops it while sounding; equal
@@ -174,7 +194,9 @@ func play_sfx(sound_name:String, priority:int = 1, force:bool = false) -> void:
 	if player == null:
 		player = sfx_players[sfx_cursor]
 	sfx_cursor = (sfx_cursor + 1) % sfx_players.size()
+	_kill_fade(player)
 	player.set_meta("sfx_priority", priority)
+	player.volume_db = _volume_db(sfx_volume)
 	player.stream = sfx_streams[sound_name]
 	player.play()
 

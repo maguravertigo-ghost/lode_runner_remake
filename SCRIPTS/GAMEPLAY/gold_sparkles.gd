@@ -74,6 +74,10 @@ var shake_timer:float = 0.0
 # refreshed by the viewport's size_changed signal - no per-frame calls.
 var starfield:bool = false
 var view_size:Vector2 = Vector2(1152, 648)
+# A star field may also live in the node's own coordinates over a fixed
+# area instead of the whole window: the congratulations room is a small
+# window into a big canvas, and its stars have to fill that window.
+var star_area:Vector2 = Vector2.ZERO
 # All-gold burst state: the centre it hangs on and its running clock. The
 # clock runs to BURST_CYCLE once and the effect ends there.
 var burst_ref:WeakRef = null
@@ -139,25 +143,31 @@ func clear_sparks() -> void:
 # Star field mode for the black intro screen: small stars rise from
 # below the window to above it, as if the view were flying down. Pre-seeds
 # the sky so the stars are already in flight when the fade reveals it.
-func set_starfield(active:bool) -> void:
-	if starfield == active:
+func set_starfield(active:bool, area:Vector2 = Vector2.ZERO) -> void:
+	var wanted_area:Vector2 = area if active else Vector2.ZERO
+	if starfield == active and star_area == wanted_area:
 		return
 	starfield = active
+	star_area = wanted_area
+	for i:int in range(sparks.size() - 1, -1, -1):
+		if sparks[i].get("mode", 0) == 3:
+			sparks.remove_at(i)
 	if active:
+		var span:float = _star_field_size().y
 		for index:int in STAR_BIG_COUNT:
-			sparks.append(_make_star(randf_range(-STAR_MARGIN, view_size.y + STAR_MARGIN), 0))
+			sparks.append(_make_star(randf_range(-STAR_MARGIN, span + STAR_MARGIN), 0))
 		for index:int in STAR_SMALL_COUNT:
-			sparks.append(_make_star(randf_range(-STAR_MARGIN, view_size.y + STAR_MARGIN), 1))
-	else:
-		for i:int in range(sparks.size() - 1, -1, -1):
-			if sparks[i].get("mode", 0) == 3:
-				sparks.remove_at(i)
+			sparks.append(_make_star(randf_range(-STAR_MARGIN, span + STAR_MARGIN), 1))
 	queue_redraw()
+
+# Window-sized sky by default, the given area inside a node otherwise.
+func _star_field_size() -> Vector2:
+	return star_area if star_area != Vector2.ZERO else view_size
 
 func _make_star(y:float, kind:int) -> Dictionary:
 	var range_speed:Vector2 = STAR_BIG_SPEED if kind == 0 else STAR_SMALL_SPEED
 	var anim:float = STAR_BIG_FRAME if kind == 0 else STAR_SMALL_FRAME
-	return {"mode": 3, "pos": Vector2(randf_range(0.05, 0.95) * view_size.x, y), "speed": randf_range(range_speed.x, range_speed.y), "anim": anim, "kind": kind, "age": 0.0}
+	return {"mode": 3, "pos": Vector2(randf_range(0.05, 0.95) * _star_field_size().x, y), "speed": randf_range(range_speed.x, range_speed.y), "anim": anim, "kind": kind, "age": 0.0}
 
 func _process(delta:float) -> void:
 	if not is_visible_in_tree():
@@ -247,7 +257,7 @@ func _process(delta:float) -> void:
 			spark.pos.y -= spark.speed * delta
 			if spark.pos.y < -STAR_MARGIN:
 				# Fixed population: the star restarts below the view.
-				sparks[i] = _make_star(view_size.y + STAR_MARGIN, spark.kind)
+				sparks[i] = _make_star(_star_field_size().y + STAR_MARGIN, spark.kind)
 			continue
 		if mode == 0:
 			var source_ref:WeakRef = spark.source
@@ -284,8 +294,9 @@ func _draw() -> void:
 				continue
 			center = to_local(source.global_position) + spark.offset
 		elif mode == 3:
-			# Stars live in screen coordinates, fixed to the window.
-			center = screen_to_local * spark.pos
+			# Stars live in screen coordinates, fixed to the window - or
+			# in this node's own coordinates when it owns a sky area.
+			center = spark.pos if star_area != Vector2.ZERO else screen_to_local * spark.pos
 		else:
 			center = to_local(spark.pos)
 			if mode == 2:

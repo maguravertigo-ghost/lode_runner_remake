@@ -69,6 +69,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_ac0l5")
 
 [node name="Top_HUD_string" type="Control" parent="Stage_BG"]
 z_index = 3990

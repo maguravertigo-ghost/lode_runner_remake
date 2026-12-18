@@ -33,6 +33,13 @@ var room_size:Vector2i = Vector2i.ZERO
 # Row 0 is the hidden headroom above the visible room (TileMap y = -1).
 var visible_top_row:int = 1
 
+# The last stage of the base game hands over to the congratulations room
+# instead of the next stage intro. The base game has 50 stages; while the
+# room is being tested the custom stage 51 plays that role - switch this
+# back to 50 once the scene is approved.
+const VICTORY_AFTER_LEVEL:int = 51
+var victory_room:VictoryRoom_class = null
+
 const START_LIVES:int = 90
 const MAX_LIVES:int = 99
 const HISCORE_PATH:String = "user://hiscore.cfg"
@@ -1569,12 +1576,43 @@ func finish_intermission() -> void:
 	intermission = null
 	add_score((Player_link.GOLD_collected + BOT_TOTAL) * 100)
 	var next:int = level_library.next_level(LEVEL)
+	# The final stage shows the congratulations room, then the next stage
+	# still begins as usual: its intro, the camera sweep, the room theme.
+	if LEVEL == VICTORY_AFTER_LEVEL:
+		await show_victory_room()
 	if install_level(next):
 		LEVEL = next
 	rebuild_level()
 	await show_stage_start()
 	flow_busy = false
 	start_camera_intro()
+
+# The congratulations room: the fixed camera view, a brick floor, the hero
+# and three guards walking their parade, a star field behind everything and
+# the blinking headlines. It owns its own tiles and sprites, so the level
+# grid stays untouched behind the black fade.
+func show_victory_room() -> void:
+	gameplay_active = false
+	# Glints of the finished room would draw over the parade: the room has
+	# its own star field and nothing else.
+	if is_instance_valid(sparkles):
+		sparkles.clear_sparks()
+	CAM_link.position = Vector2.ZERO
+	victory_room = VictoryRoom_class.new()
+	victory_room.name = "VictoryRoom"
+	CAM_link.add_child(victory_room)
+	# The parade starts behind the black fade: it is already under way when
+	# the screen lightens up, and the hero runs in after the empty room.
+	victory_room.begin()
+	# No track of its own yet: the room theme carries the scene.
+	music.play_observe()
+	await fade_to(0.0)
+	await victory_room.finished
+	await fade_to(1.0)
+	if is_instance_valid(victory_room):
+		victory_room.queue_free()
+	victory_room = null
+	music.stop_observe()
 
 # Rebuild the current level from its untouched editor TileMap snapshot.
 func rebuild_level() -> void:
