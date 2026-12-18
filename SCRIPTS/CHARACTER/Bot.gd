@@ -879,7 +879,7 @@ func try_drop_gold(cell:Vector2i) -> void:
 	if not gold_drop(cell):
 		gold_carry_steps = 1
 
-func ensure_supported(delta:float) -> void:func ensure_supported(delta:float) -> void:
+func ensure_supported(delta:float) -> void:
 	if state != STATE_IDLE and state != STATE_WALK_FLOOR and state != STATE_WALK_LADDER and state != STATE_WALK_TUBE:
 		unsupported_time = 0.0
 		return
