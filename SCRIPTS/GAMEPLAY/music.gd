@@ -164,15 +164,20 @@ func _fade_out_player(player:AudioStreamPlayer) -> void:
 	fade.tween_callback(func() -> void:
 		player.stop()
 		player.volume_db = _volume_db(sfx_volume)
-		player.set_meta("sfx_fade", null))
+		if player.has_meta("sfx_fade"):
+			player.remove_meta("sfx_fade"))
 	player.set_meta("sfx_fade", fade)
 
 # The voice may be taken for another effect while its fade is running.
+# get_meta() only honors a non-null default, so the key is checked first:
+# asking for a missing key with a null default is an engine error.
 func _kill_fade(player:AudioStreamPlayer) -> void:
-	var running:Tween = player.get_meta("sfx_fade", null) as Tween
-	if running != null and running.is_valid():
-		running.kill()
-	player.set_meta("sfx_fade", null)
+	if not player.has_meta("sfx_fade"):
+		return
+	var running:Variant = player.get_meta("sfx_fade")
+	player.remove_meta("sfx_fade")
+	if running is Tween and (running as Tween).is_valid():
+		(running as Tween).kill()
 
 # One-shot sound effect by file name. Priority settles clashes: the floor
 # shot (2) outranks a gold pickup (1) and drops it while sounding; equal
