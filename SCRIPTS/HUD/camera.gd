@@ -54,6 +54,9 @@ var Debug_draw_grid:bool = false
 
 # constructor
 func _ready() -> void:
+	var path_overlay:Node2D = preload("res://SCRIPTS/HUD/bot_paths_overlay.gd").new()
+	path_overlay.z_index = 100
+	add_child(path_overlay)
 	var container_base_size:Vector2 = Frame_Container.custom_minimum_size
 	var container_scale:Vector2 = Vector2.ONE #Frame_Container.scale
 	W = container_base_size.x * container_scale.x
@@ -61,12 +64,18 @@ func _ready() -> void:
 	hW = W / 2.0
 	hH = H / 2.0
 	
-	L_bound = 0.0
-	T_bound = 0.0
-	R_bound = -320.0
-	B_bound = -64.0
+	configure_room_bounds()
 	
 	#queue_redraw()
+
+func configure_room_bounds() -> void:
+	# Room coordinates are normalized to the detected upper-left corner.
+	L_bound = 0
+	# Keep the hidden headroom row above the camera's fixed ceiling.
+	var top_row:int = G.GAME.visible_top_row if is_instance_valid(G.GAME) else 1
+	T_bound = -top_row * G.Box_W
+	R_bound = mini(0, W - G.Columns * G.Box_W)
+	B_bound = mini(T_bound, H - G.Rows * G.Box_W)
 
 func update_Dead_Zone() -> void:
 	L_shelf = position.x + hW - x_Radius
@@ -151,17 +160,8 @@ func update_position() -> void:
 		queue_redraw()
 #
 func _draw() -> void:
-	
-	if CONTROLS.Debug_draw_Holes:
-		if G.GAME.HOLES_ARR.size() > 0:
-			for Hole_delay_obj:Hole_delay_counter_class in G.GAME.HOLES_ARR:
-				if Hole_delay_obj == null:
-					pass
-				else:
-					var index_pos:Vector2i = Hole_delay_obj.index_pos
-					pt_0 = Vector2(index_pos.x * G.Box_W, index_pos.y * G.Box_W)
-					pt_1 = Vector2(G.Box_W, G.Box_W)
-					draw_rect(Rect2(pt_0, pt_1), Color.RED, false, 0.5)
+	if not G.GAME.gameplay_active:
+		return
 	
 	if !Debug_draw_grid:
 		return

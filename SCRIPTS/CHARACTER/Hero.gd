@@ -6,11 +6,23 @@ var GOLD_collected:int = 0
 
 var shot_delay_MAX:int = 10
 var shot_delay:int = 0
+var shot_ready:bool = true
 
 var after_shot_delay_MAX:int = 14
 var after_shot_delay:int = 0
 
 var TEMP_STATE:int
+var shot_cell:Vector2i = Vector2i(-1, -1)
+var death_wait:float = 0.0
+var death_transition_started:bool = false
+
+# Head-support grace: a bot's head that just stepped aside keeps the hero
+# standing for a moment instead of flickering the fall state (the endless
+# bounce bug). Plain ledges skip the grace and drop at once.
+const HEAD_SUPPORT_GRACE:float = 0.3
+var head_support_time:float = 0.0
+# Tracked Y of the falling head being ridden, to follow its real movement.
+var ride_head_y:float = -100000.0
 
 # ------------------------------------------------
 # Ввод с клавиатуры или джойстика
@@ -18,6 +30,7 @@ var TEMP_STATE:int
 func _ready() -> void:
 	playable = true
 	ANIM.Body_link = Body
+	ANIM.footstep_sfx = true
 	
 	ANIM.ADD_Anim_Layer(_idle, 0, 1, 2.0)	  # 8 кадров/сек
 	ANIM.ADD_Anim_Layer(_walk_floor, 0, 3, 18.0)
@@ -31,125 +44,220 @@ func _ready() -> void:
 	ANIM.switch(_idle)
 
 func _process(delta: float) -> void:
-	# we have to divide states on - that is not have to use the x/y-dir - auto and manual~
-	
+	if state == STATE_DIE:
+		process_death(delta)
+		return
+	if not G.GAME.gameplay_active:
+		return
+	# A successful shot owns movement until both the animation and alignment
+	# are finished. Held direction/action keys are ignored during this state.
+	if state == STATE_SHOOT:
+		process_shot(delta)
+		return
+
+	if not shot_ready:
+		shot_delay = maxi(shot_delay - 1, 0)
+		if shot_delay == 0:
+			shot_ready = true
+
+	if state != STATE_FALLING:
+		var shoot_dir:int = G.FLAGS.ACTION_LEFT + G.FLAGS.ACTION_RIGHT
+		if shot_ready and shoot_dir != 0 and try_start_shot(shoot_dir):
+			return
+
+		x_dir = G.FLAGS.LEFT + G.FLAGS.RIGHT
+		y_dir = G.FLAGS.DOWN + G.FLAGS.UP
+		if x_dir != 0:
+			face_dir = x_dir
+			Body.scale.x = -face_dir
+
+	# A bot's head is a one-way platform. Keep standing on it while it is
+	# under the feet; a falling head carries the hero down like a moving
+	# platform (a ride has no fall state and no fall sounds). A head that
+	# just stepped aside gets a short grace before gravity returns -
+	# without it shuffling bots under the feet bounce the hero in an
+	# endless fall-land loop. A plain ledge still drops him at once.
+	if state == STATE_IDLE or state == STATE_WALK_FLOOR:
+		if current_cell <= G.Tile.PIT:
+			var head_bot:Bot_class = G.GAME.bot_head_at(Vector2i(xi, yi + 1))
+			var riding:bool = head_bot != null and head_bot.state == Character_class.STATE_FALLING and x_dir == 0 and x_offset == 0
+			# A started ride continues even mid-cell; it only begins while
+			# the hero stands clean on the head.
+			if riding and (ride_head_y > -99999.0 or y_offset == 0):
+				head_support_time = HEAD_SUPPORT_GRACE
+				# Follow the head by exactly the distance it travels:
+				# the bot's fall ticks every other frame, so adding its
+				# fall speed every frame would sink the hero into the head.
+				if ride_head_y > -99999.0:
+					var drop:int = int(head_bot.position.y - ride_head_y)
+					if drop > 0:
+						y_offset += drop
+						if y_offset >= G.Box_W:
+							yi += 1
+							y += G.Box_W
+							y_offset -= G.Box_W
+							update_cell_info()
+						position.y = y + y_offset
+				ride_head_y = head_bot.position.y
+			else:
+				ride_head_y = -100000.0
+				if y_offset == 0:
+					if hero_supported_below():
+						if head_bot != null:
+							head_support_time = HEAD_SUPPORT_GRACE
+					elif x_offset == 0:
+						if head_support_time > 0.0:
+							head_support_time -= delta
+						else:
+							enter_state(STATE_FALLING)
+
+	move(delta)
+	# A brick that regenerates around the hero must crush him even when the
+	# boundary race at build_Bricks_in_the_floor misses his center: without
+	# this a live player can end up standing inside a restored brick.
+	var hero_tile:int = G.GAME.GRID[yi][xi]
+	if hero_tile == G.Tile.BRICKS or hero_tile == G.Tile.SOLID:
+		G.GAME.begin_hero_death()
+		return
+	if G.GAME.check_hero_bot_collision():
+		return
+	G.CAM.update_position()
+	if G.GAME.exit_ready and yi < G.GAME.visible_top_row and G.GAME.exit_columns.has(xi) and x_offset == 0 and y_offset == 0:
+		G.GAME.finish_level_exit()
+
+func begin_death() -> void:
+	x_dir = 0
+	y_dir = 0
+	death_wait = 0.0
+	death_transition_started = false
+	enter_state(STATE_DIE)
+
+func process_death(delta:float) -> void:
+	if death_transition_started:
+		return
+	if ANIM.anim_speed > 0.0:
+		ANIM.process(delta)
+		return
+	death_wait += delta
+	if death_wait >= 1.5:
+		death_transition_started = true
+		G.GAME.call_deferred("finish_hero_death")
+
+# Normal stand support under the feet: floor, a ladder or win-ladder top,
+# a trapped bot or any live bot's head.
+func hero_supported_below() -> bool:
+	if is_solid_cell(xi, yi + 1):
+		return true
+	if yi + 1 < G.Rows and G.GAME.GRID[yi + 1][xi] >= G.Tile.LADDER:
+		return true
+	return G.GAME.trapped_bot_at(Vector2i(xi, yi + 1)) or G.GAME.bot_head_at(Vector2i(xi, yi + 1)) != null
+
+# A ladder shot is allowed only within four pixels above floor level, with
+# real brick/concrete or the top of a ladder underneath; no digging sideways
+# while hanging in the middle of a ladder.
+func ladder_shot_supported() -> bool:
+	if xi < 0 or xi >= G.Columns or yi < 0 or yi + 1 >= G.Rows:
+		return false
+	if y_offset < -4 or y_offset > 0:
+		return false
+	# A bot's head is a perch too: the championship herding digs a hole
+	# right from the bot's head.
+	if G.GAME.bot_head_at(Vector2i(xi, yi + 1)) != null:
+		return true
+	var below:int = G.GAME.GRID[yi + 1][xi]
+	if below == G.Tile.BRICKS or below == G.Tile.SOLID:
+		return true
+	# A rung below is a floor-like perch at feet level: at the ladder top
+	# and also inside the ladder, above another rung.
+	return below == G.Tile.LADDER
+
+func try_start_shot(shoot_dir:int) -> bool:
+	var ladder_shot:bool = state == STATE_WALK_LADDER or (current_cell == G.Tile.LADDER and state == STATE_IDLE)
+	# Hanging on a tube, the hero digs from the bar's edge like on a floor.
+	var tube_shot:bool = state == STATE_WALK_TUBE or (current_cell == G.Tile.TUBE and state == STATE_IDLE)
+	if state != STATE_IDLE and state != STATE_WALK_FLOOR and state != STATE_WALK_LADDER and state != STATE_WALK_TUBE:
+		return false
+	if ladder_shot and not ladder_shot_supported():
+		return false
+	var next_xi:int = xi + shoot_dir
+	var low_yi:int = yi + 1
+	if next_xi < 0 or next_xi >= G.Columns or yi < 0 or low_yi >= G.Rows:
+		return false
+	if G.GAME.GRID[low_yi][next_xi] != G.Tile.BRICKS:
+		return false
+	if G.GAME.GRID[yi][next_xi] >= G.Tile.PIT or G.GAME.GOLD_GRID[yi][next_xi] != 0:
+		return false
+	# For now only the tube's edge digs: the facing cell must be plain air
+	# (no tube, wall or ladder) - an open dug hole reads as air too, so a
+	# second hole can be dug under the first one (level 29's two-hole dig).
+	# The brick under that air is the dig target.
+	if tube_shot and G.GAME.GRID[yi][next_xi] != G.EMPTY_CELL and G.GAME.GRID[yi][next_xi] != G.Tile.TRAP:
+		return false
+	if not G.GAME.Make_Hole_in_the_floor(Vector2i(next_xi, low_yi)):
+		return false
+
+	# The floor shot outranks everything else on the sfx channel.
+	G.GAME.music.play_sfx("floor_shoot", 2)
+	shot_cell = Vector2i(next_xi, low_yi)
+	face_dir = shoot_dir
+	Body.scale.x = -face_dir
+	TEMP_STATE = state
+	x_dir = 0
+	y_dir = 0
+	shot_ready = false
+	after_shot_delay = after_shot_delay_MAX
+	enter_state(STATE_SHOOT)
+	if tube_shot:
+		# Keep the shooting state/timing, but hold the third tube frame.
+		ANIM.switch(_walk_tube)
+		ANIM.pause()
+		ANIM.frame = 2
+	elif ladder_shot:
+		# Keep the shooting state/timing, but hold the outward-foot frame.
+		ANIM.switch(_walk_ladder)
+		ANIM.pause()
+		ANIM.frame = 1
+	return true
+
+func process_shot(delta:float) -> void:
+	ANIM.process(delta)
 	if after_shot_delay > 0:
 		after_shot_delay -= 1
-	
-	if state == STATE_FALLING:
-		pass
-	else:
-		# shoot event~
-		if state == STATE_SHOOT:
-			# operate in shoot state~
-			if x_offset == 0:
-				pass
-			else:
-				if x_offset > 0:
-					x_offset -= 1
-				else:
-					x_offset += 1
-			if y_offset == 0:
-				pass
-			else:
-				if y_offset > 0:
-					y_offset -= 1
-				else:
-					y_offset += 1
-			
-			# return to usual state~
-			if after_shot_delay == 0:
-				state = TEMP_STATE
-				if state == STATE_IDLE:
-					ANIM.pause()
-				else:
-					if state == STATE_WALK_FLOOR:
-						ANIM.pause()
-					else:
-						ANIM.pause()
-			
-			position.x = x + x_offset
-			position.y = y + y_offset
-			
-			G.CAM.update_position() # После движения обновляем камеру (если нужно)
-			return
-		else:
-			# check shoot conditions~
-			# start shooting~
-			
-			if shot_delay > 0: # can't shoot~
-				shot_delay -= 1
-				pass
-			else:
-				var shoot_dir:int = G.FLAGS.ACTION_LEFT + G.FLAGS.ACTION_RIGHT
-				if shoot_dir == 0: # wrong buttons press or nothing is pressed
-					pass
-				else:
-					# to shoot the brick(floor) - we must:
-					# stand on the ground~
-					# cell in shoot_target_cell must be a G.Tile.BRICKS (brick tile - visually)
-					# cell over (above: yi-1) shoot_target_cell: must be EMPTY_CELL
-					# cell over (above: yi-1) shoot_target_cell: can'tbe GOLD
-					# when Player shoots - he shifts - if dist between shoot_target_cell and player cell (xi, yi)
-					
-					var next_xi:int = xi + shoot_dir
-					var current_yi:int = yi
-					var low_yi:int = yi + 1
-					
-					var shoot_target_cell:int = G.GAME.GRID[ low_yi ][ next_xi ]
-					if shoot_target_cell == G.Tile.BRICKS:
-						# there is a brick tile~ check if it's available to be shot
-						#prints("BRICKS")
-						# check further - if there's some other stuff (Bricks/Gold)
-						var on_top_cell_val:int = G.GAME.GRID[ current_yi ][ next_xi ]
-						if on_top_cell_val < G.Tile.PIT:
-							# check for gold there~
-							#prints("EMPTY_CELL")
-							var gold_grid_cell_val:int = G.GAME.GOLD_GRID[ current_yi ][ next_xi ]
-							if gold_grid_cell_val == 0:
-								var sh_x_pos:int = next_xi * G.Box_W + G.Box_hW
-								var dist:int = abs(sh_x_pos - position.x)
-								
-								face_dir = shoot_dir
-								
-								prints("shoot : sh_x_pos : ", sh_x_pos, " / position.x : ", position.x ," / dist : ", dist)
-								#prints("shoot : shoot_dir : ", shoot_dir, " / dist : ", dist ," / face_dir : ", face_dir)
-								
-								Body.scale.x = -face_dir   # зеркалируем спрайтa 
-								
-								TEMP_STATE = state
-								state = STATE_SHOOT
-								if TEMP_STATE == STATE_IDLE:
-									ANIM.switch(_shoot)
-								else:
-									if TEMP_STATE == STATE_WALK_FLOOR:
-										ANIM.switch(_shoot)
-									else:
-										ANIM.pause()
-								
-								shot_delay = shot_delay_MAX
-								
-								G.GAME.Make_Hole_in_the_floor( Vector2i(next_xi, low_yi) )
-								
-								after_shot_delay = after_shot_delay_MAX
-								
-								return
-							
-							#if state == STATE_IDLE or state == STATE_IDLE
-			
-			# Считываем направления из глобальных флагов (установленных Controls_HUD)
-			x_dir = G.FLAGS.RIGHT + G.FLAGS.LEFT   # -1, 0, +1
-			y_dir = G.FLAGS.DOWN + G.FLAGS.UP       # -1, 0, +1
 
-			# Если мы нажали горизонтальную клавишу – обновляем face_dir (взгляд)
-			if x_dir != 0:
-				face_dir = x_dir
-				Body.scale.x = -face_dir   # зеркалируем спрайт
-			
-			if state != STATE_SHOOT:
-				if Body.animation == _shoot:
-					if state == STATE_WALK_FLOOR:
-						ANIM.switch(_walk_floor)
-	
-	move(delta) # Вызываем базовый метод движения
-	G.CAM.update_position() # После движения обновляем камеру (если нужно)
+	# Match the normal movement's step size and cadence, without overshooting.
+	if movement_delay > 0:
+		movement_delay -= 1
+	else:
+		movement_delay = 1
+		x_offset = int(move_toward(x_offset, 0, move_speed))
+		y_offset = int(move_toward(y_offset, 0, move_speed))
+	position.x = x + x_offset
+	position.y = y + y_offset
+	G.CAM.update_position()
+
+	# The shift to the center still picks up any gold the body overlaps,
+	# even though no cell border is crossed. If a pickup sound would clash
+	# with the shot sound, the shot wins.
+	G.GAME.GOLD_get(self, Vector2i(xi, yi))
+	if x_offset > 0:
+		G.GAME.GOLD_get(self, Vector2i(xi + 1, yi))
+	elif x_offset < 0:
+		G.GAME.GOLD_get(self, Vector2i(xi - 1, yi))
+	if y_offset > 0:
+		G.GAME.GOLD_get(self, Vector2i(xi, yi + 1))
+	elif y_offset < 0:
+		G.GAME.GOLD_get(self, Vector2i(xi, yi - 1))
+
+	if x_offset == 0 and y_offset == 0 and after_shot_delay == 0 and ANIM.anim_speed == 0 and not G.GAME.dissolving_holes.has(shot_cell):
+		# A shot is fired standing still, so the hero comes back to the
+		# idle pose - idle frame 0, never a run frame. From there he can
+		# start running or shoot again. Only a tube shot returns to the
+		# bar grab state: it carries the tube drop mechanics.
+		if TEMP_STATE == STATE_WALK_TUBE or current_cell == G.Tile.TUBE:
+			enter_state(STATE_WALK_TUBE)
+		else:
+			enter_state(STATE_IDLE)
+		ANIM.pause()
+		shot_delay = shot_delay_MAX
+		if shot_delay == 0:
+			shot_ready = true
