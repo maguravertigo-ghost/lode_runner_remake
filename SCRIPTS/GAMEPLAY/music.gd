@@ -157,12 +157,15 @@ func stop_sfx(sound_name:String) -> void:
 # One-shot sound effect by file name. Priority settles clashes: the floor
 # shot (2) outranks a gold pickup (1) and drops it while sounding; equal
 # sounds share the pool and the oldest voice yields when the pool is full.
-func play_sfx(sound_name:String, priority:int = 1) -> void:
+# A forced effect is never dropped - only the voice it lands on is chosen
+# by the rules above.
+func play_sfx(sound_name:String, priority:int = 1, force:bool = false) -> void:
 	if not sfx_streams.has(sound_name) or sfx_players.is_empty():
 		return
-	for candidate:AudioStreamPlayer in sfx_players:
-		if candidate.playing and int(candidate.get_meta("sfx_priority", 0)) > priority:
-			return
+	if not force:
+		for candidate:AudioStreamPlayer in sfx_players:
+			if candidate.playing and int(candidate.get_meta("sfx_priority", 0)) > priority:
+				return
 	var player:AudioStreamPlayer = null
 	for candidate:AudioStreamPlayer in sfx_players:
 		if not candidate.playing:

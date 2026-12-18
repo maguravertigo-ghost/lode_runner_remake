@@ -129,7 +129,10 @@ func enter_state(new_state: int) -> void:
 	# floor, cut the moment he lands - with a planted step A on the floor.
 	if playable and ANIM.Body_link != null:
 		if new_state == STATE_FALLING and state != STATE_FALLING:
-			G.GAME.music.play_sfx("falling_down")
+			# The whoosh is forced: the shot that just dug the hole is
+			# still ringing (0.67s) when the feet leave the floor, and its
+			# higher priority used to swallow the fall - a silent drop.
+			G.GAME.music.play_sfx("falling_down", 1, true)
 		elif state == STATE_FALLING and new_state != STATE_FALLING:
 			G.GAME.music.stop_sfx("falling_down")
 			if new_state == STATE_IDLE or new_state == STATE_WALK_FLOOR:
