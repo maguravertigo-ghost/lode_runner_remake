@@ -175,13 +175,6 @@ func play_sfx(sound_name:String, priority:int = 1) -> void:
 	player.stream = sfx_streams[sound_name]
 	player.play()
 
-# Length of a track in seconds (0 when the file is missing): lets an
-# effect live exactly as long as the jingle it illustrates.
-func track_length(track:int) -> float:
-	if not streams.has(track):
-		return 0.0
-	return (streams[track] as AudioStream).get_length()
-
 # Pausing the game freezes the gameplay effects where they are: a falling
 # or shot sound must not keep ringing over the pause window, and it must
 # carry on from the very same sample when the game resumes. The music is

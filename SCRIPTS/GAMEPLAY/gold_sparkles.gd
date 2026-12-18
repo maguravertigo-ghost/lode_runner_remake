@@ -45,8 +45,8 @@ const FRAME_SECONDS:float = 0.065
 # even with the music switched off.
 const BURST_COUNT:int = 12
 const BURST_RADIUS:float = 24.0
-const BURST_SECONDS:float = 3.6
-# One cycle: a fast burst out, a beat on the rim, a smooth slide back in.
+# The celebration plays exactly ONCE: out, a beat on the rim, back in. It is
+# not tied to the melody and never repeats - one clear "all piles are gone".
 const BURST_OUT:float = 0.5
 const BURST_RIM:float = 0.45
 const BURST_IN:float = 0.55
@@ -74,11 +74,10 @@ var shake_timer:float = 0.0
 # refreshed by the viewport's size_changed signal - no per-frame calls.
 var starfield:bool = false
 var view_size:Vector2 = Vector2(1152, 648)
-# All-gold burst state: the centre it hangs on, its running clock and the
-# time it still has to live.
+# All-gold burst state: the centre it hangs on and its running clock. The
+# clock runs to BURST_CYCLE once and the effect ends there.
 var burst_ref:WeakRef = null
 var burst_time:float = 0.0
-var burst_left:float = 0.0
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -115,15 +114,14 @@ func set_shake_emitter(source:Node2D) -> void:
 
 # All piles collected: the celebration ring around the hero. It follows
 # him, repeats while it lives and stops by itself.
-func set_gold_burst(center:Node2D, seconds:float = BURST_SECONDS) -> void:
+func set_gold_burst(center:Node2D) -> void:
 	burst_ref = weakref(center) if is_instance_valid(center) else null
 	burst_time = 0.0
-	burst_left = maxf(seconds, BURST_CYCLE)
 	queue_redraw()
 
 func stop_gold_burst() -> void:
 	burst_ref = null
-	burst_left = 0.0
+	burst_time = 0.0
 	queue_redraw()
 
 # Drop every source and spark (level rebuild, menu exit).
@@ -133,7 +131,7 @@ func clear_sparks() -> void:
 	trail_ref = null
 	shake_ref = null
 	burst_ref = null
-	burst_left = 0.0
+	burst_time = 0.0
 	starfield = false
 	# The canvas keeps the last frame otherwise: redraw to erase.
 	queue_redraw()
@@ -228,12 +226,13 @@ func _process(delta:float) -> void:
 		var burst_center:Node2D = burst_ref.get_ref() as Node2D
 		if not is_instance_valid(burst_center) or burst_center.is_queued_for_deletion() or not burst_center.is_visible_in_tree():
 			burst_ref = null
-			burst_left = 0.0
+			burst_time = 0.0
 		else:
 			burst_time += delta
-			burst_left -= delta
-			if burst_left <= 0.0:
+			# One pass and it is over - no second round.
+			if burst_time >= BURST_CYCLE:
 				burst_ref = null
+				burst_time = 0.0
 	for i:int in range(sparks.size() - 1, -1, -1):
 		var spark:Dictionary = sparks[i]
 		spark.age += delta
@@ -310,7 +309,7 @@ func _draw() -> void:
 # back and vanish well before the hero's centre. Small glints twinkle on
 # top of their own looping animation.
 func _draw_gold_burst(center:Vector2) -> void:
-	var phase:float = fmod(burst_time, BURST_CYCLE)
+	var phase:float = burst_time
 	var twinkle:bool = int(burst_time / STAR_SMALL_BLINK) % 2 == 1
 	for index:int in BURST_COUNT:
 		# 12 o'clock first, then clockwise: index 0, 3, 6 and 9 of twelve

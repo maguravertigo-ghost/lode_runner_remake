@@ -1163,7 +1163,7 @@ func Operate_with_WIN_LADDER() -> void:
 		# keeps pulsing around him. It is the visual cue that the piles
 		# are gone - readable with the music switched off - and it moves
 		# with him on the way to the exit.
-		sparkles.set_gold_burst(Player_link, maxf(music.track_length(Music_class.Track.ALL_GOLD_GET), 2.0))
+		sparkles.set_gold_burst(Player_link)
 	victory_music_requested.emit()
 	# ALL_GOLD_GET takes over; the room theme restarts from the beginning
 	# when the jingle ends.
