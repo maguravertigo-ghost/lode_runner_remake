@@ -2173,7 +2173,8 @@ func grab_entry_ladder(side:String) -> void:
 	var cell:Vector2i = Vector2i(Player_link.xi, Player_link.yi)
 	if cell.x < 0 or cell.y < 0 or cell.y >= G.Rows or cell.x >= G.Columns:
 		return
-	if G.GRID[cell.y][cell.x] != G.Tile.LADDER and G.GRID[cell.y][cell.x] != G.Tile.WIN_LADDER:
+	# The room grid belongs to this script, not to Global: no dot here.
+	if GRID[cell.y][cell.x] != G.Tile.LADDER and GRID[cell.y][cell.x] != G.Tile.WIN_LADDER:
 		return
 	Player_link.enter_state(Character_class.STATE_WALK_LADDER)
 
