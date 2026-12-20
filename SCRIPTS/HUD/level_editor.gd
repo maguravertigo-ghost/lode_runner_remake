@@ -33,8 +33,14 @@ enum Win { NONE, TOP, STAGE, EDITOR, CONFIRM, SAVED, PICKER, TEST, WORLD_MAP, RO
 
 const LETTER:float = 10.0
 const WIDTH_RATIO:float = 0.8
-const PANEL_H:float = 152.0
 const ROW_SLOTS:int = 5
+# Rows sit tight: a 10 px letter and a 6 px gap between the items, so a
+# five-row window reads as one block instead of a spread column.
+const ROW_TOP:float = 8.0
+const ROW_PITCH:float = 16.0
+# Panel height follows the rows: top margin, the rows, a gap, then the two
+# lines of the hint at the bottom.
+const PANEL_H:float = ROW_TOP + float(ROW_SLOTS - 1) * ROW_PITCH + LETTER + 4.0 + 2.0 * LETTER + 4.0
 const ITEM_COLOR:Color = Color(0.55, 0.55, 0.55)
 const PANEL_COLOR:Color = Color(0.32, 0.32, 0.32)
 const BORDER_COLOR:Color = Color.WHITE
@@ -270,7 +276,7 @@ func _refresh() -> void:
 		else:
 			hint_label.set_text("stage will\nremains unchanged", HINT_COLOR)
 	elif win == Win.WORLD_MAP:
-		hint_label.set_text("ARROWS MOVE   START OPEN   ESC BACK", HINT_COLOR)
+		hint_label.set_text("arrows move   start open   esc back", HINT_COLOR)
 	elif win == Win.ROOM:
 		var room_here:String = _room_at(map_cursor)
 		if room_here == "":
@@ -279,7 +285,7 @@ func _refresh() -> void:
 			var map_cell:Vector2i = _map_cell_of(room_here)
 			hint_label.set_text("%s\nmap %d,%d" % [room_here, map_cell.x, map_cell.y], HINT_COLOR)
 	elif editing_world:
-		hint_label.set_text("Y SCREEN GRID   SELECT TILE", HINT_COLOR)
+		hint_label.set_text("y screen grid   select tile", HINT_COLOR)
 	else:
 		hint_label.set_text("", HINT_COLOR)
 	queue_redraw()
@@ -412,7 +418,8 @@ func _accept() -> void:
 		Win.SAVED:
 			if row == 2:
 				if editing_world:
-					_show_window(Win.EDITOR)
+					# Keep drawing the room that was just written.
+					_enter_world_room(world_room_id)
 				else:
 					_show_window(Win.STAGE)
 		Win.TEST:
@@ -632,10 +639,16 @@ func _enter_world_room(room_id:String) -> void:
 	editing_world = true
 	world_room_id = room_id
 	data = loaded
-	cursor = Vector2i.ZERO
+	# Straight into the tile grid, exactly like EDIT STAGE does for a classic
+	# level: the window stack (SAVE ROOM / DISCARD / BACK) is reached with G
+	# from there. Opening the stack instead left the author stuck in a menu.
+	win = Win.NONE
+	cursor = Vector2i(0, 0)
 	render_room()
 	_show_room_top_left()
-	_show_window(Win.EDITOR)
+	_refresh()
+	queue_redraw()
+	input_lock = OPEN_LOCK_SECONDS
 
 # =============================================================
 #  SCREEN GRID
@@ -776,9 +789,8 @@ func _draw() -> void:
 	_draw_panel(Rect2(Vector2.ZERO, size), PANEL_H)
 	# Labels sit over the panel like the options window's rows.
 	var panel:Rect2 = _panel_rect(PANEL_H)
-	var row_h:float = (panel.size.y - 2.0 * LETTER) / ROW_SLOTS
 	for index:int in ROW_SLOTS:
-		row_labels[index].position = panel.position + Vector2(LETTER, LETTER + row_h * (index + 0.5) - LETTER / 2.0)
+		row_labels[index].position = panel.position + Vector2(LETTER, ROW_TOP + float(index) * ROW_PITCH)
 		row_labels[index].size = Vector2(maxf(panel.size.x - 2.0 * LETTER, 1.0), LETTER)
 	hint_label.position = panel.position + Vector2(LETTER, panel.size.y - 2.0 * LETTER - 2.0)
 	hint_label.size = Vector2(maxf(panel.size.x - 2.0 * LETTER, 1.0), 2.0 * LETTER)
