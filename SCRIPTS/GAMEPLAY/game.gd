@@ -32,6 +32,9 @@ var world_mode:bool = false
 var world:WorldState_class = null
 var world_menu:WorldMenu_class = null
 var world_hud:WorldHud_class = null
+var world_pause:WorldPauseMenu_class = null
+# Rooms of the running world, as the map draws them (LevelLibrary.world_map_rooms).
+var world_map_rooms:Array = []
 var room_id:String = ""
 var room_data:Dictionary = {}
 var room_exits:Array = []
@@ -275,6 +278,16 @@ func _ready() -> void:
 	world_hud.save_confirmed.connect(on_world_save_confirmed)
 	world_hud.save_cancelled.connect(on_world_save_cancelled)
 	world_hud.hide()
+	# The metroid pause screen replaces the classic PAUSE/OPTIONS/EXIT menu
+	# while the world mode runs.
+	world_pause = WorldPauseMenu_class.new()
+	world_pause.name = "WorldPause"
+	Game_Window.add_child(world_pause)
+	world_pause.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	world_pause.resume_requested.connect(on_world_pause_resume)
+	world_pause.options_requested.connect(on_world_pause_options)
+	world_pause.exit_requested.connect(on_world_pause_exit)
+	world_pause.hide()
 	music.play_menu()
 
 func _process(delta: float) -> void:
@@ -605,6 +618,9 @@ func open_pause_menu() -> void:
 		return
 	if menu_active or flow_busy or get_tree().paused or pause_input_lock > 0.0:
 		return
+	if world_mode:
+		open_world_pause()
+		return
 	get_tree().paused = true
 	# Effects belong to the live game: falling and shot sounds freeze with
 	# it and continue from the same sample on resume.
@@ -670,7 +686,9 @@ func on_options_back() -> void:
 	if is_instance_valid(options_menu):
 		options_menu.hide()
 	if options_from_pause:
-		if is_instance_valid(pause_menu):
+		if world_mode and is_instance_valid(world_pause):
+			world_pause.open(world, world_map_rooms)
+		elif is_instance_valid(pause_menu):
 			pause_menu.open()
 	elif is_instance_valid(menu):
 		# The same START press that leaves the overlay must not confirm
@@ -1867,6 +1885,36 @@ func open_world_menu() -> void:
 	await fade_to(0.0)
 	flow_busy = false
 
+# START inside a world room: the tabbed screen (INFO / MAP / SETTINGS).
+func open_world_pause() -> void:
+	if world == null or not is_instance_valid(world_pause):
+		return
+	get_tree().paused = true
+	music.pause_all_sfx()
+	world_pause.open(world, world_map_rooms)
+
+func on_world_pause_resume() -> void:
+	if is_instance_valid(world_pause):
+		world_pause.hide()
+	get_tree().paused = false
+	music.resume_all_sfx()
+	# The same START press must not open the screen again next frame.
+	pause_input_lock = 0.2
+
+func on_world_pause_options() -> void:
+	if is_instance_valid(world_pause):
+		world_pause.hide()
+	options_from_pause = true
+	if is_instance_valid(options_menu):
+		options_menu.open()
+
+# SETTINGS -> EXIT: a hard exit. Only the checkpoints are on disk, so the
+# run continues from the last save room when the world is entered again.
+func on_world_pause_exit() -> void:
+	if is_instance_valid(world_pause):
+		world_pause.hide()
+	on_pause_exit()
+
 func on_world_menu_back() -> void:
 	if flow_busy:
 		return
@@ -1914,6 +1962,12 @@ func start_world(load_save:bool) -> void:
 	var loaded:bool = load_save and world.load_save()
 	if not loaded:
 		world.begin_new(world_name, str(start.room), start.at)
+	# The map keeps its own bookkeeping: how many screens the world has in
+	# total (the percentage base) and where each room sits on the grid.
+	world.total_screens = level_library.world_total_screens(world_name)
+	world_map_rooms = level_library.world_map_rooms(world_name)
+	park_rooms_without_map_cell()
+	world_log("screens_in_world=" + str(world.total_screens) + " map_rooms=" + str(world_map_rooms.size()))
 	world_mode = true
 	menu_active = false
 	world_hud.setup(world)
@@ -1950,6 +2004,8 @@ func leave_world_to_menu() -> void:
 	visible_top_row = 1
 	if is_instance_valid(world_hud):
 		world_hud.hide()
+	if is_instance_valid(world_pause):
+		world_pause.hide()
 	if is_instance_valid(sparkles):
 		sparkles.clear_sparks()
 	music.stop_observe()
@@ -2081,6 +2137,7 @@ func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
 	PATH_GRID.clear()
 	for row:PackedInt32Array in GRID:
 		PATH_GRID.append(row.duplicate())
+	discover_hero_screen()
 	update_world_hud()
 	CAM_link.configure_room_bounds()
 	if is_instance_valid(Player_link):
@@ -2205,6 +2262,7 @@ func update_world_timers(delta:float) -> void:
 func update_world_room_state() -> bool:
 	if room_busy or flow_busy or not is_instance_valid(Player_link):
 		return false
+	discover_hero_screen()
 	var cell:Vector2i = Vector2i(Player_link.xi, Player_link.yi)
 	# Step off the save point before it may open again.
 	if save_lock and cell != save_cell:
@@ -2268,6 +2326,31 @@ func update_world_room_state() -> bool:
 		return true
 	return false
 
+# Rooms without a map cell (old files, quick tests) go into a single row so
+# the map still has something to draw.
+func park_rooms_without_map_cell() -> void:
+	var next_x:int = 0
+	for value:Variant in world_map_rooms:
+		if not value is Dictionary:
+			continue
+		var room:Dictionary = value
+		var cell:Vector2i = room.get("map", Vector2i(-1, -1))
+		if cell.x < 0 or cell.y < 0:
+			room["map"] = Vector2i(next_x, 0)
+			cell = room["map"]
+		var screens:Vector2i = room.get("screens", Vector2i.ONE)
+		next_x = maxi(next_x, cell.x + screens.x)
+
+# The map opens one screen at a time: the screen the hero stands in right
+# now. Walking to the far corner of a room reveals the rest of it.
+func discover_hero_screen() -> void:
+	if world == null or not is_instance_valid(Player_link):
+		return
+	var screen:Vector2i = WorldState_class.screen_of(Vector2i(Player_link.xi, Player_link.yi))
+	if world.discover(room_id, screen):
+		update_world_hud()
+		world_log("discovered " + room_id + " screen " + str(screen) + " map=" + str(world.map_percent()) + "%")
+
 func update_world_hud() -> void:
 	if is_instance_valid(world_hud) and world != null:
 		world_hud.refresh(world, room_id)
@@ -2291,10 +2374,12 @@ func on_world_save_confirmed() -> void:
 			world_hud.flash_message("GAME SAVED" if written else "SAVE FAILED")
 	save_lock = true
 	gameplay_active = true
+	pause_input_lock = 0.2
 
 func on_world_save_cancelled() -> void:
 	save_lock = true
 	gameplay_active = true
+	pause_input_lock = 0.2
 
 # ---------------- death ----------------
 

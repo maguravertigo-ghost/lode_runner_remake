@@ -32,6 +32,14 @@ var switches:Dictionary = {}
 # room id -> true (the fog of war on the world map)
 var visited:Dictionary = {}
 
+# ---- world map (fog of war) ----
+# One screen is one camera view: SCREEN_CELLS x SCREEN_CELLS cells, walls
+# included. A room may span several screens; only the screens the hero has
+# actually stood in are revealed on the map.
+const SCREEN_CELLS:Vector2i = Vector2i(20, 11)
+var discovered:Dictionary = {} # room id -> {"<cx>:<cy>": true}
+var total_screens:int = 0
+
 static func save_path_for(world_name:String) -> String:
 	return SAVE_DIR + "/" + world_name + "/save_1.json"
 
@@ -58,6 +66,7 @@ func begin_new(world_name:String, start_room:String, start_at:Vector2i) -> void:
 	switches.clear()
 	visited.clear()
 	visited[start_room] = true
+	discovered.clear()
 
 static func cell_key(cell:Vector2i) -> String:
 	return "%d:%d" % [cell.x, cell.y]
@@ -113,6 +122,62 @@ func is_switch_on(room_id:String, target:String) -> bool:
 func set_switch(room_id:String, target:String) -> void:
 	switches[switch_key(room_id, target)] = true
 
+# ---------------- world map ----------------
+
+# Returns the screen that holds the cell (room local coordinates).
+static func screen_of(cell:Vector2i) -> Vector2i:
+	return Vector2i(
+		floori(float(cell.x) / float(SCREEN_CELLS.x)),
+		floori(float(cell.y) / float(SCREEN_CELLS.y)))
+
+# "demo/room_03" -> "ROOM 03" for the HUD lines and the map legend.
+static func short_room(room_id:String) -> String:
+	var part:String = room_id.get_file()
+	if part == "":
+		return "?"
+	return part.to_upper().replace("_", " ")
+
+static func screen_key(screen:Vector2i) -> String:
+	return str(screen.x) + ":" + str(screen.y)
+
+# How many screens a room of this size occupies: a 20x11 room is one screen,
+# a 40x22 room is four.
+static func screens_of_room(size_cells:Vector2i) -> Vector2i:
+	return Vector2i(
+		maxi(1, ceili(float(size_cells.x) / float(SCREEN_CELLS.x))),
+		maxi(1, ceili(float(size_cells.y) / float(SCREEN_CELLS.y))))
+
+func is_discovered(room_id:String, screen:Vector2i) -> bool:
+	var folder:Variant = discovered.get(room_id, null)
+	if not folder is Dictionary:
+		return false
+	return (folder as Dictionary).has(screen_key(screen))
+
+# Reveals one screen. Returns true when it was new - that is when the map
+# percentage grew.
+func discover(room_id:String, screen:Vector2i) -> bool:
+	if room_id == "":
+		return false
+	if is_discovered(room_id, screen):
+		return false
+	if not discovered.get(room_id, null) is Dictionary:
+		discovered[room_id] = {}
+	(discovered[room_id] as Dictionary)[screen_key(screen)] = true
+	return true
+
+func discovered_screens() -> int:
+	var count:int = 0
+	for key:Variant in discovered.keys():
+		var folder:Variant = discovered[key]
+		if folder is Dictionary:
+			count += (folder as Dictionary).size()
+	return count
+
+func map_percent() -> int:
+	if total_screens <= 0:
+		return 0
+	return clampi(roundi(float(discovered_screens()) * 100.0 / float(total_screens)), 0, 100)
+
 # ---------------- save file ----------------
 
 func write_save() -> bool:
@@ -131,6 +196,8 @@ func write_save() -> bool:
 		"sockets": sockets.duplicate(),
 		"switches": switches.duplicate(),
 		"visited": visited.duplicate(),
+		"discovered": discovered.duplicate(),
+		"total_screens": total_screens,
 	}
 	var file:FileAccess = FileAccess.open(save_path(), FileAccess.WRITE)
 	if file == null:
@@ -168,6 +235,8 @@ func load_save() -> bool:
 	visited = _dictionary_of_true(data.get("visited", {}))
 	if visited.is_empty() and room != "":
 		visited[room] = true
+	discovered = _discovered_from_json(data.get("discovered", {}))
+	total_screens = int(data.get("total_screens", 0))
 	return room != ""
 
 # The checkpoint room/cell a death returns to; falls back to the first
@@ -181,6 +250,24 @@ static func cell_from_array(value:Variant, fallback:Vector2i = Vector2i.ZERO) ->
 	if value is Array and (value as Array).size() >= 2:
 		return Vector2i(int(value[0]), int(value[1]))
 	return fallback
+
+# {"demo/room_01": {"0:0": true, "1:0": true}, ...}
+func _discovered_from_json(value:Variant) -> Dictionary:
+	var result:Dictionary = {}
+	if not value is Dictionary:
+		return result
+	var source:Dictionary = value
+	for room_key:Variant in source.keys():
+		var folder:Variant = source[room_key]
+		if not folder is Dictionary:
+			continue
+		var kept:Dictionary = {}
+		for screen_key_value:Variant in (folder as Dictionary).keys():
+			if bool((folder as Dictionary)[screen_key_value]):
+				kept[str(screen_key_value)] = true
+		if not kept.is_empty():
+			result[str(room_key)] = kept
+	return result
 
 func _collected_to_json() -> Dictionary:
 	var out:Dictionary = {}

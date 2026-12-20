@@ -467,6 +467,58 @@ func hero_cell_of(data:Dictionary) -> Vector2i:
 				return Vector2i(x, y)
 	return Vector2i(-1, -1)
 
+# How many screens (camera views) the whole world is made of: the world map
+# percentage is the share of them the hero has already stood in.
+func world_total_screens(world_name:String) -> int:
+	var total:int = 0
+	for room_id:String in world_room_ids(world_name):
+		var data:Dictionary = load_world_room(room_id)
+		if data.is_empty():
+			continue
+		var size_cells:Vector2i = Vector2i(int(data.get("width", 0)), int(data.get("height", 0)))
+		var screens:Vector2i = WorldState_class.screens_of_room(size_cells)
+		total += screens.x * screens.y
+	return total
+
+# Everything the world map needs to draw itself: where the room sits on the
+# map grid, how many screens it covers, which sides it opens to and whether
+# a save point lives inside. Rooms without a map cell keep (-1,-1) - the
+# caller decides where to park them.
+func world_map_rooms(world_name:String) -> Array:
+	var rooms:Array = []
+	for room_id:String in world_room_ids(world_name):
+		var data:Dictionary = load_world_room(room_id)
+		if data.is_empty():
+			continue
+		var size_cells:Vector2i = Vector2i(int(data.get("width", 0)), int(data.get("height", 0)))
+		var exits:Array[String] = []
+		var exit_values:Variant = data.get("exits", [])
+		if exit_values is Array:
+			for exit_value:Variant in (exit_values as Array):
+				if not exit_value is Dictionary:
+					continue
+				var side:String = str((exit_value as Dictionary).get("side", ""))
+				if side != "" and not exits.has(side):
+					exits.append(side)
+		var has_save:bool = false
+		var object_values:Variant = data.get("objects", [])
+		if object_values is Array:
+			for object_value:Variant in (object_values as Array):
+				if not object_value is Dictionary:
+					continue
+				if str((object_value as Dictionary).get("type", "")) == "save":
+					has_save = true
+		var map_cell:Vector2i = WorldState_class.cell_from_array(data.get("map", []), Vector2i(-1, -1))
+		rooms.append({
+			"id": room_id,
+			"name": str(data.get("name", room_id.get_file())),
+			"map": map_cell,
+			"screens": WorldState_class.screens_of_room(size_cells),
+			"exits": exits,
+			"save": has_save,
+		})
+	return rooms
+
 # Everything the hero still has to find: the gold count of a whole world is
 # fixed by the room files, so the HUD can show "GOLD 12/187" from the start.
 func world_total_gold(world_name:String) -> int:

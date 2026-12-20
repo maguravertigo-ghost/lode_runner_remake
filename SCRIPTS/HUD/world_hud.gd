@@ -66,8 +66,8 @@ func setup(world:WorldState_class) -> void:
 func refresh(world:WorldState_class, room_id:String) -> void:
 	if not is_instance_valid(info) or world == null:
 		return
-	var room_text:String = room_id if room_id != "" else world.room
-	info.set_text("%s   GOLD %d/%d" % [room_text.to_upper(), world.hero_gold, world.total_gold], Color.WHITE)
+	var room_text:String = WorldState_class.short_room(room_id if room_id != "" else world.room)
+	info.set_text("%s   GOLD %d/%d   MAP %d%%" % [room_text, world.hero_gold, world.total_gold, world.map_percent()], Color.WHITE)
 	inventory.set_text(_inventory_text(world), Color(0.85, 0.85, 0.85))
 
 func _inventory_text(world:WorldState_class) -> String:
@@ -126,7 +126,9 @@ func _process(delta:float) -> void:
 	if Input.is_action_just_pressed("left") or Input.is_action_just_pressed("right") or Input.is_action_just_pressed("ui_left") or Input.is_action_just_pressed("ui_right"):
 		save_choice = 1 - save_choice
 		_render_save()
-	elif Input.is_action_just_pressed("pause_game") or Input.is_action_just_pressed("ui_accept"):
+	elif Input.is_action_just_pressed("shoot_left") or Input.is_action_just_pressed("shoot_right") or Input.is_action_just_pressed("ui_accept"):
+		# The shot buttons are the metroid confirm; START belongs to the
+		# pause screen and must not answer this window.
 		save_open = false
 		_close_save_nodes()
 		if save_choice == 0:
