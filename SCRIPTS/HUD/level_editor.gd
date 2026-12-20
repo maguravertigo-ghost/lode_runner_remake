@@ -85,6 +85,9 @@ const DOOR_COLOR:Color = Color(1.0, 0.62, 0.15)
 const DOOR_BAD_COLOR:Color = Color(1.0, 0.25, 0.25)
 # A door that has no room behind it yet: laid out, but asleep.
 const DOOR_DIM_COLOR:Color = Color(0.55, 0.55, 0.62)
+# A door of a neighbour room lands here: cyan outline, so the author can put
+# the matching door exactly on that cell.
+const INCOMING_COLOR:Color = Color(0.35, 0.75, 1.0, 0.9)
 
 var win:int = Win.NONE
 var confirm_saving:bool = true
@@ -114,9 +117,9 @@ var world_map_rooms:Array = []
 var map_cursor:Vector2i = Vector2i.ZERO
 var map_view:WorldMapView_class
 var screen_grid_on:bool = true
-# Doors of the other rooms, prepared while a room is open and written by the
-# same SAVE ROOM: room id -> exits.
-var _pending_room_exits:Dictionary = {}
+# Where the doors of the neighbours land in this room: cell + the direction
+# the hero walks in with. Redrawn when a room is opened or saved.
+var incoming_doors:Array = []
 
 var row_labels:Array[PixelFont] = []
 var hint_label:PixelFont
@@ -494,8 +497,8 @@ func _change_number(step:int) -> void:
 func _do_save() -> void:
 	if editing_world:
 		if level_library.save_world_room(world_room_id, data):
-			_flush_door_pairs()
 			_refresh_world_rooms()
+			_refresh_incoming_doors()
 		_show_window(Win.SAVED)
 		return
 	level_library.save_level(stage_number, data)
@@ -505,7 +508,6 @@ func _do_save() -> void:
 
 func _do_discard() -> void:
 	if editing_world:
-		_pending_room_exits.clear()
 		_enter_world_room(world_room_id)
 		return
 	if stage_exists:
@@ -531,7 +533,7 @@ func _enter_world_editor() -> void:
 	editing_world = true
 	world_name = WorldState_class.DEFAULT_WORLD
 	world_room_id = ""
-	_pending_room_exits.clear()
+	incoming_doors.clear()
 	map_view.auto_zoom = false
 	map_view.blink_cursor = true
 	map_view.show_cursor = true
@@ -644,8 +646,7 @@ func _accept_room_row(row:int) -> void:
 				# Otherwise the sandbox would show yesterday's room and the
 				# doors would look like they moved.
 				if editing_world and world_room_id == room_id:
-					if level_library.save_world_room(world_room_id, data):
-						_flush_door_pairs()
+					level_library.save_world_room(world_room_id, data)
 				world_test_requested.emit(room_id)
 		3:
 			if room_id != "":
@@ -679,10 +680,10 @@ func _enter_world_room(room_id:String) -> void:
 		return
 	editing_world = true
 	world_room_id = room_id
-	_pending_room_exits.clear()
 	_refresh_world_rooms()
 	data = loaded
 	_repair_doors()
+	_refresh_incoming_doors()
 	# Straight into the tile grid, exactly like EDIT STAGE does for a classic
 	# level: the window stack (SAVE ROOM / DISCARD / BACK) is reached with G
 	# from there. Opening the stack instead left the author stuck in a menu.
@@ -736,6 +737,52 @@ func _draw_side_arrow(center:Vector2, side:String, colour:Color, box:float) -> v
 			points = PackedVector2Array([center + Vector2(half * 1.5, 0.0), center + Vector2(-half * 0.7, -half), center + Vector2(-half * 0.7, half)])
 	draw_colored_polygon(points, colour)
 
+# The neighbour rooms' doors that lead in here: their landing cell and the
+# direction the hero walks in with. Cached on purpose - reading four room
+# files every frame would hammer the disk.
+func _refresh_incoming_doors() -> void:
+	incoming_doors.clear()
+	if not editing_world:
+		return
+	for side:String in DOOR_SLOTS:
+		var neighbour:Dictionary = _neighbor_room(side)
+		if neighbour.is_empty():
+			continue
+		var neighbour_id:String = str(neighbour.get("id", ""))
+		if neighbour_id == world_room_id:
+			continue
+		var neighbour_data:Dictionary = level_library.load_world_room(neighbour_id)
+		if neighbour_data.is_empty():
+			continue
+		for value:Variant in _exits_of(neighbour_data):
+			if not value is Dictionary:
+				continue
+			var doorway:Dictionary = value
+			if str(doorway.get("to", "")) != world_room_id:
+				continue
+			var at:Vector2i = WorldState_class.cell_from_array(doorway.get("at", []), Vector2i(-1, -1))
+			if at.x < 0 or at.y < 0:
+				continue
+			incoming_doors.append({"cell": at, "side": str(doorway.get("side", side))})
+	queue_redraw()
+
+func _draw_incoming_doors() -> void:
+	if not editing_world:
+		return
+	var cam = G.CAM
+	var cell_offset:float = _cell_offset()
+	var box:float = G.Box_W
+	for value:Variant in incoming_doors:
+		if not value is Dictionary:
+			continue
+		var mark:Dictionary = value
+		var cell:Vector2i = mark.get("cell", Vector2i(-1, -1))
+		if cell.x < 0 or cell.y < 0:
+			continue
+		var top_left:Vector2 = Vector2((cell.x + cell_offset) * box, (cell.y + cell_offset) * box) + Vector2(cam.position)
+		draw_rect(Rect2(top_left, Vector2(box, box)), INCOMING_COLOR, false, 1.0)
+		_draw_side_arrow(top_left + Vector2(box, box) * 0.5, str(mark.get("side", "east")), INCOMING_COLOR, box)
+
 # ---------------- doors of a world room ----------------
 
 func _exits_of(room_data:Dictionary) -> Array:
@@ -757,41 +804,16 @@ func _door_cell_is_free(cell:Vector2i) -> bool:
 		return false
 	return int((row as Array)[cell.x]) < G.Tile.BRICKS
 
-func _queued_exits(room_id:String) -> Array:
-	if _pending_room_exits.has(room_id):
-		return _pending_room_exits[room_id]
-	return _exits_of(level_library.load_world_room(room_id))
-
-func _queue_exits(room_id:String, exits:Array) -> void:
-	_pending_room_exits[room_id] = exits
-
-func _flush_door_pairs() -> void:
-	for room_id:String in _pending_room_exits.keys():
-		level_library.write_room_exits(room_id, _pending_room_exits[room_id])
-	_pending_room_exits.clear()
-
 func _neighbor_room(side:String) -> Dictionary:
 	var own:Vector2i = _map_cell_of(world_room_id)
 	if own.x < 0:
 		return {}
 	return level_library.neighbor_room(world_map_rooms, own, side)
 
-# The other end of a door is prepared in memory and written by the same
-# save, never on its own.
-func _link_door(cell:Vector2i, side:String, target_id:String, target_data:Dictionary) -> void:
-	var entry:Vector2i = level_library.door_entry_cell(target_data, side, cell)
-	data["exits"] = LevelLibrary.set_exit_entry(_exits_of(data), cell, side, target_id, entry)
-	var back_side:String = LevelLibrary.opposite_side(side)
-	if back_side != "":
-		var target_exits:Array = _queued_exits(target_id)
-		_queue_exits(target_id, LevelLibrary.set_exit_entry(target_exits, entry, back_side, world_room_id, cell))
-	queue_redraw()
-
 # A door is put down like a tile: it lives in the room data while the room is
-# open and reaches the disk with SAVE ROOM only. Its pair in the neighbour is
-# prepared the same way and flushed by that same save - so leaving a room
-# without saving leaves both ends exactly as they were. Writing the pair at
-# once is what used to make doors move or vanish.
+# open and reaches the disk with SAVE ROOM only. Nothing is ever written into
+# another room behind the author's back - a door belongs to the room it is
+# drawn in, so what the editor shows is what the room contains.
 func _place_door(cell:Vector2i, side:String) -> void:
 	if not editing_world:
 		return
@@ -816,8 +838,10 @@ func _place_door(cell:Vector2i, side:String) -> void:
 	var target_data:Dictionary = level_library.load_world_room(target_id)
 	if target_data.is_empty():
 		return
-	_link_door(cell, side, target_id, target_data)
+	var entry:Vector2i = level_library.door_entry_cell(target_data, side, cell)
+	data["exits"] = LevelLibrary.set_exit_entry(_exits_of(data), cell, side, target_id, entry)
 	hint_label.set_text("door " + side + "   save room to keep it", HINT_COLOR)
+	queue_redraw()
 
 func _remove_door(cell:Vector2i) -> void:
 	if not editing_world:
@@ -825,15 +849,7 @@ func _remove_door(cell:Vector2i) -> void:
 	var current:Dictionary = _door_at_cell(cell)
 	if current.is_empty():
 		return
-	var target_id:String = str(current.get("to", ""))
-	var at:Vector2i = WorldState_class.cell_from_array(current.get("at", []), Vector2i(-1, -1))
 	data["exits"] = LevelLibrary.drop_exit_entry(_exits_of(data), cell)
-	# the other end, if it still points back here
-	if target_id != "" and at.x >= 0 and at.y >= 0:
-		var target_exits:Array = _queued_exits(target_id)
-		var back:Dictionary = LevelLibrary.door_at({"exits": target_exits}, at)
-		if not back.is_empty() and str(back.get("to", "")) == world_room_id:
-			_queue_exits(target_id, LevelLibrary.drop_exit_entry(target_exits, at))
 	queue_redraw()
 
 # A door without a target gets one as soon as a room stands next to it, and
@@ -861,10 +877,6 @@ func _repair_doors() -> void:
 		var entry:Vector2i = level_library.door_entry_cell(target_data, side, cell)
 		doorway["to"] = target_id
 		doorway["at"] = [entry.x, entry.y]
-		var back_side:String = LevelLibrary.opposite_side(side)
-		if back_side != "":
-			var target_exits:Array = _queued_exits(target_id)
-			_queue_exits(target_id, LevelLibrary.set_exit_entry(target_exits, entry, back_side, world_room_id, cell))
 		repaired = true
 	if repaired:
 		queue_redraw()
@@ -1017,6 +1029,7 @@ func _draw() -> void:
 	if win == Win.NONE:
 		_draw_grid()
 		_draw_world_exits()
+		_draw_incoming_doors()
 		_draw_cursor()
 		return
 	if win == Win.PICKER:

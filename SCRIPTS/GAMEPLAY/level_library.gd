@@ -484,9 +484,10 @@ static func park_map_rooms(rooms:Array) -> void:
 
 # ---------------- doors ----------------
 # A door is data, not a tile: the cell the hero has to stand on, the side it
-# opens to, the room behind it and the cell he lands on there. The editor
-# keeps both ends of a door in sync, so a way in is also a way back ("the
-# ears of the puzzle").
+# opens to, the room behind it and the cell he lands on there. Each door
+# belongs to the room it is drawn in - the editor never writes into another
+# room - and the far end is mirrored from the map grid ("the ears of the
+# puzzle"): the target room's opposite edge, on the same row.
 
 static func side_delta(side:String) -> Vector2i:
 	match side:
@@ -499,18 +500,6 @@ static func side_delta(side:String) -> Vector2i:
 		"south":
 			return Vector2i(0, 1)
 	return Vector2i.ZERO
-
-static func opposite_side(side:String) -> String:
-	match side:
-		"east":
-			return "west"
-		"west":
-			return "east"
-		"north":
-			return "south"
-		"south":
-			return "north"
-	return ""
 
 # The room that owns the map cell next to `map_cell` in this direction.
 func neighbor_room(rooms:Array, map_cell:Vector2i, side:String) -> Dictionary:
@@ -579,14 +568,6 @@ static func drop_exit_entry(exits:Array, cell:Vector2i) -> Array:
 			continue
 		kept.append(value)
 	return kept
-
-# Write only the doors of a room, leaving its tiles as they are on disk.
-func write_room_exits(room_id:String, exits:Array) -> bool:
-	var data:Dictionary = load_world_room(room_id)
-	if data.is_empty():
-		return false
-	data["exits"] = exits
-	return save_world_room(room_id, data)
 
 # A fresh room for the world editor: one screen of concrete with a floor and
 # the hero standing on it. Doorways, gold and guards are painted after.
