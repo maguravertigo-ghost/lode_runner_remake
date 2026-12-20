@@ -39,8 +39,10 @@ const ROW_SLOTS:int = 5
 const ROW_TOP:float = 8.0
 const ROW_PITCH:float = 16.0
 # Panel height follows the rows: top margin, the rows, a gap, then the two
-# lines of the hint at the bottom.
-const PANEL_H:float = ROW_TOP + float(ROW_SLOTS - 1) * ROW_PITCH + LETTER + 4.0 + 2.0 * LETTER + 4.0
+# lines of the hint at the bottom. Written out as a number: a constant is
+# evaluated at compile time and must not call anything.
+#   8 + 4 * 16 + 10 + 4 + 2 * 10 + 4 = 110
+const PANEL_H:float = 110.0
 const ITEM_COLOR:Color = Color(0.55, 0.55, 0.55)
 const PANEL_COLOR:Color = Color(0.32, 0.32, 0.32)
 const BORDER_COLOR:Color = Color.WHITE
@@ -65,13 +67,20 @@ const NUM_REPEAT_RAMP:float = 1.2
 # Slot 0 is the eraser; the rest are the .lvl tile values (no TRAP - it
 # is runtime state, never level data).
 const PALETTE:Array = [-1, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-# The last slot of the picker is not a tile: it places doors (world rooms
-# only). A door is data - cell, side, target room, entry cell.
-# Slots after the tiles: one per doorway direction, then the door eraser.
+# After the tiles come the doorway brushes - one per direction - and the
+# door eraser. A door is data (cell, side, target room, entry cell), not a
+# tile. The slot numbers are written out: a constant is folded at compile
+# time and cannot call Array.size().
+#   slots 0..9   tiles (PALETTE)
+#   slot  10     door east
+#   slot  11     door west
+#   slot  12     door south
+#   slot  13     door north
+#   slot  14     door eraser
 const DOOR_SLOTS:Array[String] = ["east", "west", "south", "north"]
 const DOOR_SLOT:int = 10
-const DOOR_ERASE_SLOT:int = DOOR_SLOT + DOOR_SLOTS.size()
-const PICKER_SLOTS:int = DOOR_ERASE_SLOT + 1
+const DOOR_ERASE_SLOT:int = 14
+const PICKER_SLOTS:int = 15
 const DOOR_COLOR:Color = Color(1.0, 0.62, 0.15)
 const DOOR_BAD_COLOR:Color = Color(1.0, 0.25, 0.25)
 # A door that has no room behind it yet: laid out, but asleep.
