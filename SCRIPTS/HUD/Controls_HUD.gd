@@ -19,10 +19,10 @@ var MIN:float = 0.55
 var MAX:float = 1.0
 
 @export var Debug_FLAGS:Label
-var Debug_draw_Holes:bool = true
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	
 	All_Buttons_ARR.push_back(Left_PAD)
 	All_Buttons_ARR.push_back(Right_PAD)
@@ -35,23 +35,45 @@ func _ready() -> void:
 	All_States_ARR = Character_class.States.keys()
 	
 	Hide_ALL_Buttons()
+	var version_label:Label = Label.new()
+	version_label.name = "VersionLabel"
+	version_label.text = "v0.3.00-dev | G: pause | C: paths | N: gold | H: select"
+	VBOX_Container.add_child(version_label)
 	
-	G.GAME.Debug_Window.visible = !false # start value- hide window~
+	G.GAME.Debug_Window.visible = false
 
 func _process(_delta: float) -> void:
+	# G is the START button: on the menu / game-over screen it confirms
+	# instead of pausing. In game it opens the pause menu (PAUSE / EXIT),
+	# which also owns the input while the tree is paused.
+	if G.GAME.gameplay_active and not G.GAME.menu_active and not get_tree().paused and not is_instance_valid(G.GAME.game_over_screen) and Input.is_action_just_pressed("pause_game"):
+		G.GAME.open_pause_menu()
+	# Keep releases and presses in sync even while the game is paused.
+	G.FLAGS.LEFT = -1 if Input.is_action_pressed("left") else 0
+	G.FLAGS.RIGHT = 1 if Input.is_action_pressed("right") else 0
+	G.FLAGS.UP = -1 if Input.is_action_pressed("up") else 0
+	G.FLAGS.DOWN = 1 if Input.is_action_pressed("down") else 0
+	G.FLAGS.ACTION_LEFT = -1 if Input.is_action_pressed("shoot_left") else 0
+	G.FLAGS.ACTION_RIGHT = 1 if Input.is_action_pressed("shoot_right") else 0
+	if get_tree().paused:
+		return
 	# debug CAM~
 	if Input.is_action_just_released("debug_CAM"):
 		G.CAM.Debug_draw_grid = !G.CAM.Debug_draw_grid
 	# debug window~
 	if Input.is_action_just_released("debug_hero"):
 		G.GAME.Debug_Window.visible = !G.GAME.Debug_Window.visible
+	# SELECT button (H): self-destruct when stuck in an inescapable cell.
+	if G.GAME.gameplay_active and Input.is_action_just_pressed("select"):
+		G.GAME.begin_hero_death()
 	# debug Gold~
-	if Input.is_action_just_released("debug_gold"):
+	if G.GAME.gameplay_active and Input.is_action_just_released("debug_gold"):
 		var new_Gold_pos_index:Vector2i = Vector2i.ZERO
 		new_Gold_pos_index.x = G.Player.xi
 		new_Gold_pos_index.y = G.Player.yi - 1
 		
-		G.GAME.GOLD_create(new_Gold_pos_index)
+		if new_Gold_pos_index.y >= 0:
+			G.GAME.GOLD_create(new_Gold_pos_index)
 	
 	# show~
 	if Input.is_action_just_pressed("left"):
@@ -113,8 +135,8 @@ func _process(_delta: float) -> void:
 	var cursor_coord_vec:Vector2 = G.CAM.get_local_mouse_position()
 	var tr_indexes_vec:Vector2i = (cursor_coord_vec / 16 as Vector2i)
 	
-	if tr_indexes_vec.x > G.Columns - 1:
-		tr_indexes_vec.x = G.Columns - 1
+	tr_indexes_vec.x = clampi(tr_indexes_vec.x, 0, G.Columns - 1)
+	tr_indexes_vec.y = clampi(tr_indexes_vec.y, 0, G.Rows - 1)
 	
 	var tr_cell_val:int = G.GAME.GRID[tr_indexes_vec.y][tr_indexes_vec.x]
 	var str_name:String
@@ -122,7 +144,9 @@ func _process(_delta: float) -> void:
 		str_name = "EMPTY_CELL"
 	else:
 		str_name = G.GAME.Tile_names[tr_cell_val]
-	var gold_cell_val:int = G.GAME.GOLD_GRID[tr_indexes_vec.y - 1][tr_indexes_vec.x]
+	var gold_cell_val:int = 0
+	if tr_indexes_vec.y > 0:
+		gold_cell_val = G.GAME.GOLD_GRID[tr_indexes_vec.y - 1][tr_indexes_vec.x]
 	VBOX_Container.get_child(14).text = str(tr_indexes_vec) + " / tile: " + str_name + " / G: " + str(gold_cell_val)
 	
 	#VBOX_Container.get_child(12).text = "CAM: " + str(G.CAM.position) + " / offset: " +  str(Vector2(G.CAM.x_offset, G.CAM.y_offset))
