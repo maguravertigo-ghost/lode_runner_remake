@@ -749,14 +749,6 @@ func _neighbor_room(side:String) -> Dictionary:
 		return {}
 	return level_library.neighbor_room(world_map_rooms, own, side)
 
-# Only the ways that have a room behind them: no dangling doors.
-func _door_sides_available() -> Array[String]:
-	var result:Array[String] = []
-	for side:String in DOOR_SIDES:
-		if not _neighbor_room(side).is_empty():
-			result.append(side)
-	return result
-
 func _save_exits(room_id:String, exits:Array) -> void:
 	if room_id == world_room_id:
 		data["exits"] = exits
