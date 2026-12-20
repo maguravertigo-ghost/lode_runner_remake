@@ -67,11 +67,15 @@ const NUM_REPEAT_RAMP:float = 1.2
 const PALETTE:Array = [-1, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 # The last slot of the picker is not a tile: it places doors (world rooms
 # only). A door is data - cell, side, target room, entry cell.
-const PICKER_SLOTS:int = 11
+# Slots after the tiles: one per doorway direction, then the door eraser.
+const DOOR_SLOTS:Array[String] = ["east", "west", "south", "north"]
 const DOOR_SLOT:int = 10
-const DOOR_SIDES:Array[String] = ["east", "west", "south", "north"]
+const DOOR_ERASE_SLOT:int = DOOR_SLOT + DOOR_SLOTS.size()
+const PICKER_SLOTS:int = DOOR_ERASE_SLOT + 1
 const DOOR_COLOR:Color = Color(1.0, 0.62, 0.15)
 const DOOR_BAD_COLOR:Color = Color(1.0, 0.25, 0.25)
+# A door that has no room behind it yet: laid out, but asleep.
+const DOOR_DIM_COLOR:Color = Color(0.55, 0.55, 0.62)
 
 var win:int = Win.NONE
 var confirm_saving:bool = true
@@ -294,8 +298,11 @@ func _refresh() -> void:
 		else:
 			var map_cell:Vector2i = _map_cell_of(room_here)
 			hint_label.set_text("%s\nmap %d,%d" % [room_here, map_cell.x, map_cell.y], HINT_COLOR)
-	elif editing_world and tile_index == DOOR_SLOT:
-		hint_label.set_text("door   shot: next way   space: clear", HINT_COLOR)
+	elif editing_world and tile_index >= DOOR_SLOT:
+		if tile_index == DOOR_ERASE_SLOT:
+			hint_label.set_text("door eraser   shot: clear", HINT_COLOR)
+		else:
+			hint_label.set_text("door " + DOOR_SLOTS[tile_index - DOOR_SLOT] + "   shot: place", HINT_COLOR)
 	elif editing_world:
 		hint_label.set_text("y screen grid   select tile", HINT_COLOR)
 	else:
@@ -652,6 +659,7 @@ func _enter_world_room(room_id:String) -> void:
 	world_room_id = room_id
 	_refresh_world_rooms()
 	data = loaded
+	_repair_doors()
 	# Straight into the tile grid, exactly like EDIT STAGE does for a classic
 	# level: the window stack (SAVE ROOM / DISCARD / BACK) is reached with G
 	# from there. Opening the stack instead left the author stuck in a menu.
@@ -683,7 +691,11 @@ func _draw_world_exits() -> void:
 		if cell.x < 0 or cell.y < 0:
 			continue
 		var top_left:Vector2 = Vector2((cell.x + cell_offset) * box, (cell.y + cell_offset) * box) + Vector2(cam.position)
-		var colour:Color = DOOR_COLOR if _door_cell_is_free(cell) else DOOR_BAD_COLOR
+		var colour:Color = DOOR_COLOR
+		if str(doorway.get("to", "")) == "":
+			colour = DOOR_DIM_COLOR
+		elif not _door_cell_is_free(cell):
+			colour = DOOR_BAD_COLOR
 		draw_rect(Rect2(top_left, Vector2(box, box)), colour, false, 1.0)
 		_draw_side_arrow(top_left + Vector2(box, box) * 0.5, str(doorway.get("side", "east")), colour, box)
 
@@ -741,32 +753,28 @@ func _save_exits(room_id:String, exits:Array) -> void:
 		data["exits"] = exits
 	level_library.write_room_exits(room_id, exits)
 
-# Tap: next way (east -> west -> south -> north -> none), then it clears.
-func _cycle_door(cell:Vector2i) -> void:
+# A door is written on both ends: the neighbour gets a door back on the very
+# cell the hero lands on, so a way in is also a way back.
+func _place_door(cell:Vector2i, side:String) -> void:
 	if not editing_world:
 		return
 	if not _door_cell_is_free(cell):
 		hint_label.set_text("door: that cell is solid", DOOR_BAD_COLOR)
 		return
-	var options:Array[String] = _door_sides_available()
-	if options.is_empty():
-		hint_label.set_text("door: no room next door", DOOR_BAD_COLOR)
-		return
-	var current:Dictionary = _door_at_cell(cell)
-	var current_side:String = str(current.get("side", ""))
-	var next:int = 0
-	if current_side != "":
-		next = options.find(current_side) + 1
-	if next >= options.size():
+	# The same cell can only hold one door: the old one leaves with its pair.
+	var existing:Dictionary = _door_at_cell(cell)
+	if not existing.is_empty():
+		if str(existing.get("side", "")) == side:
+			return
 		_remove_door(cell)
-		return
-	_place_door(cell, options[next])
-
-# A door is written on both ends: the neighbour gets a door back on the very
-# cell the hero lands on, so a way in is also a way back.
-func _place_door(cell:Vector2i, side:String) -> void:
 	var neighbour:Dictionary = _neighbor_room(side)
 	if neighbour.is_empty():
+		# Laid out before its room exists: drawn grey, asleep, no transition
+		# until a room is built next to this one.
+		_save_exits(world_room_id, LevelLibrary.set_exit_entry(_exits_of(data), cell, side, "", Vector2i(-1, -1)))
+		hint_label.set_text("door: no room behind it yet", DOOR_BAD_COLOR)
+		_refresh_world_rooms()
+		queue_redraw()
 		return
 	var target_id:String = str(neighbour.get("id", ""))
 	var target_data:Dictionary = level_library.load_world_room(target_id)
@@ -780,6 +788,36 @@ func _place_door(cell:Vector2i, side:String) -> void:
 		level_library.write_room_exits(target_id, back_exits)
 	_refresh_world_rooms()
 	queue_redraw()
+
+# A door without a target gets one as soon as a room stands next to it: the
+# author lays out the shell first and links it later.
+func _repair_doors() -> void:
+	if not editing_world:
+		return
+	var exits:Array = _exits_of(data)
+	var changed:bool = false
+	for value:Variant in exits:
+		if not value is Dictionary:
+			continue
+		var doorway:Dictionary = value
+		if str(doorway.get("to", "")) != "":
+			continue
+		var side:String = str(doorway.get("side", ""))
+		var neighbour:Dictionary = _neighbor_room(side)
+		if neighbour.is_empty():
+			continue
+		var target_id:String = str(neighbour.get("id", ""))
+		var target_data:Dictionary = level_library.load_world_room(target_id)
+		if target_data.is_empty():
+			continue
+		var cell:Vector2i = WorldState_class.cell_from_array(doorway.get("cell", []), Vector2i(-1, -1))
+		var entry:Vector2i = level_library.door_entry_cell(target_data, side, cell)
+		doorway["to"] = target_id
+		doorway["at"] = [entry.x, entry.y]
+		changed = true
+	if changed:
+		_refresh_world_rooms()
+		queue_redraw()
 
 func _remove_door(cell:Vector2i) -> void:
 	if not editing_world:
@@ -867,11 +905,14 @@ func _process_edit(delta:float) -> void:
 	else:
 		repeat_timer = 0.0
 		repeat_active = false
-	# The door slot does not paint: a tap walks the cursor cell through the
-	# directions that have a room behind them, SPACE clears the door.
-	if tile_index == DOOR_SLOT:
+	# The door slots do not paint tiles: a tap puts the chosen direction on
+	# the cursor cell, the eraser slot takes a door away.
+	if tile_index >= DOOR_SLOT:
 		if Input.is_action_just_pressed("shoot_left"):
-			_cycle_door(cursor)
+			if tile_index == DOOR_ERASE_SLOT:
+				_remove_door(cursor)
+			else:
+				_place_door(cursor, DOOR_SLOTS[tile_index - DOOR_SLOT])
 		elif Input.is_action_just_pressed("shoot_right"):
 			_remove_door(cursor)
 		if moved:
@@ -890,6 +931,8 @@ func _process_edit(delta:float) -> void:
 		queue_redraw()
 
 func _paint(cell:Vector2i) -> void:
+	if tile_index >= DOOR_SLOT:
+		return
 	var value:int = PALETTE[tile_index]
 	var rows_array:Array = data["tiles"]
 	rows_array[cell.y][cell.x] = value
@@ -1022,11 +1065,18 @@ func _draw_picker() -> void:
 	for index:int in PICKER_SLOTS:
 		var x:float = panel.position.x + LETTER + index * (icon + gap)
 		var rect:Rect2 = Rect2(x, y, icon, icon)
-		if index == DOOR_SLOT:
+		if index >= DOOR_SLOT and index < DOOR_ERASE_SLOT:
 			# A door: a dark cell with an arrow through it.
+			var side:String = DOOR_SLOTS[index - DOOR_SLOT]
 			draw_rect(rect, Color(0.08, 0.08, 0.08), true)
 			draw_rect(rect, DOOR_COLOR, false, 1.0)
-			_draw_side_arrow(rect.get_center(), "east", DOOR_COLOR, icon)
+			_draw_side_arrow(rect.get_center(), side, DOOR_COLOR, icon)
+		elif index == DOOR_ERASE_SLOT:
+			# The door eraser: a crossed out door.
+			draw_rect(rect, Color(0.08, 0.08, 0.08), true)
+			draw_rect(rect, DOOR_BAD_COLOR, false, 1.0)
+			draw_line(rect.position + Vector2(4.0, 4.0), rect.position + Vector2(icon - 4.0, icon - 4.0), DOOR_BAD_COLOR, 1.0)
+			draw_line(rect.position + Vector2(icon - 4.0, 4.0), rect.position + Vector2(4.0, icon - 4.0), DOOR_BAD_COLOR, 1.0)
 		else:
 			var value:int = PALETTE[index]
 			if value != G.EMPTY_CELL and source != null:
