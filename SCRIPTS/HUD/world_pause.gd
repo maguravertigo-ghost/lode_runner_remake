@@ -1,14 +1,17 @@
-## Pause screen of the metroidvania mode: the tab bar on top (INFO / MAP /
-## SETTINGS) is switched with the shot buttons, START gets back into the
-## game. The tab the player left stays selected, so a quick peek at the map
-## never costs two switches.
+## Pause screen of the metroidvania mode.
 ##
-##   INFO     what the hero carries: gold, crystals, how much of the world
-##            map is open
-##   MAP      the world map itself (see WorldMapView_class)
-##   SETTINGS the options overlay plus the hard exit: the world keeps only
-##            what was written at a save point, so leaving here drops
-##            everything gathered since the last save room.
+## One dark sheet covers the whole room (dark grey, 85 %), and every tab
+## draws on that same background:
+##
+##   INFO      what the hero carries: room, gold, crystals, map percentage
+##   MAP       the world map itself (see WorldMapView_class)
+##   SETTINGS  OPTIONS and EXIT TO MAIN MENU
+##
+## Focus walks between the tab bar and the content: on the tab bar the shot
+## buttons switch tabs, inside the content they act on the focused row. That
+## is the point - START is the way back into the game and must never be a
+## menu button here. OPTIONS therefore opens the familiar options window
+## (which does use START for its own rows), EXIT TO MAIN MENU asks first.
 class_name WorldPauseMenu_class
 extends Control
 
@@ -20,20 +23,50 @@ const TAB_INFO:int = 0
 const TAB_MAP:int = 1
 const TAB_SETTINGS:int = 2
 const TABS:Array[String] = ["INFO", "MAP", "SETTINGS"]
-const SETTINGS_LABELS:Array[String] = ["OPTIONS", "EXIT TO MENU"]
+const SETTINGS_LABELS:Array[String] = ["OPTIONS", "EXIT TO MAIN MENU"]
+
+# Where the input goes: the top tab bar or the open tab.
+const FOCUS_TABS:int = 0
+const FOCUS_CONTENT:int = 1
+
+# The two answers of the exit question. CONTINUE GAME is the default: a
+# lost run must never be one stray press away.
+const CONFIRM_LEAVE:int = 0
+const CONFIRM_STAY:int = 1
+const CONFIRM_LABELS:Array[String] = ["I'M SURE", "CONTINUE GAME"]
+
+const BG_COLOR:Color = Color(0.16, 0.16, 0.18, 0.85)
+const STRIP_COLOR:Color = Color(0.10, 0.10, 0.12, 0.92)
+const LINE_COLOR:Color = Color(0.45, 0.45, 0.50)
 const ITEM_COLOR:Color = Color(0.55, 0.55, 0.55)
-const HINT_TEXT:String = "shots: tab   select: apply   start: resume"
+const TEXT_COLOR:Color = Color(0.90, 0.90, 0.90)
+const DIM_COLOR:Color = Color(0.70, 0.70, 0.70)
+const PANEL_COLOR:Color = Color(0.11, 0.11, 0.13, 0.98)
 const OPEN_LOCK_SECONDS:float = 0.2
+const STRIP_H:float = 16.0
+const INFO_TOP:float = 26.0
+const INFO_STEP:float = 13.0
+const SETTINGS_TOP:float = 42.0
+const SETTINGS_STEP:float = 16.0
+const ROW_LEFT:float = 22.0
+const MARKER_SIZE:Vector2 = Vector2(6.0, 4.0)
 
 var tab_index:int = TAB_INFO
+var focus:int = FOCUS_TABS
 var settings_index:int = 0
+var confirm_exit:bool = false
+var confirm_index:int = CONFIRM_STAY
 var input_lock:float = 0.0
+
 var tab_labels:Array[PixelFont] = []
 var info_lines:Array[PixelFont] = []
 var settings_items:Array[PixelFont] = []
+var settings_note:PixelFont
 var hint:PixelFont
 var map_legend:PixelFont
 var map_view:WorldMapView_class
+var confirm_lines:Array[PixelFont] = []
+var confirm_items:Array[PixelFont] = []
 var world:WorldState_class = null
 var map_rooms:Array = []
 
@@ -48,42 +81,64 @@ func _ready() -> void:
 		var tab:PixelFont = _make_label("Tab" + str(index))
 		tab.anchor_left = float(index) / float(TABS.size())
 		tab.anchor_right = float(index + 1) / float(TABS.size())
-		tab.anchor_top = 0.0
-		tab.anchor_bottom = 0.0
-		tab.offset_left = 0.0
-		tab.offset_right = 0.0
-		tab.offset_top = 2.0
-		tab.offset_bottom = 14.0
+		tab.offset_top = 3.0
+		tab.offset_bottom = 15.0
 		tab_labels.append(tab)
 
 	for index:int in 5:
-		var line:PixelFont = _make_label("InfoLine" + str(index))
-		line.offset_top = 34.0 + float(index) * 13.0
+		var line:PixelFont = _make_label("InfoLine" + str(index), false)
+		line.offset_left = 12.0
+		line.offset_top = INFO_TOP + float(index) * INFO_STEP
 		line.offset_bottom = line.offset_top + 12.0
 		info_lines.append(line)
 
 	for index:int in SETTINGS_LABELS.size():
-		var item:PixelFont = _make_label("Setting" + str(index))
-		item.offset_top = 70.0 + float(index) * 14.0
-		item.offset_bottom = item.offset_top + 13.0
+		var item:PixelFont = _make_label("Setting" + str(index), false)
+		item.offset_left = ROW_LEFT
+		item.offset_top = SETTINGS_TOP + float(index) * SETTINGS_STEP
+		item.offset_bottom = item.offset_top + 12.0
 		settings_items.append(item)
+
+	settings_note = _make_label("SettingsNote", false)
+	settings_note.offset_left = 12.0
+	settings_note.offset_top = 96.0
+	settings_note.offset_bottom = 108.0
 
 	map_view = WorldMapView_class.new()
 	map_view.name = "WorldMap"
 	add_child(map_view)
 	map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_view.view_area = Rect2(0.0, STRIP_H + 4.0, 320.0, 138.0)
 
 	map_legend = _make_label("MapLegend")
-	map_legend.offset_top = 152.0
-	map_legend.offset_bottom = 164.0
+	map_legend.offset_top = 156.0
+	map_legend.offset_bottom = 166.0
+
+	for index:int in 2:
+		var line:PixelFont = _make_label("ConfirmLine" + str(index))
+		line.offset_top = 74.0 + float(index) * 12.0
+		line.offset_bottom = line.offset_top + 11.0
+		line.scale_factor = 1.0
+		confirm_lines.append(line)
+	confirm_lines[0].set_text("ARE YOU SURE YOU WANT TO EXIT?", Color.WHITE)
+	confirm_lines[1].set_text("ALL UNSAVED PROGRESS WILL BE LOST", DIM_COLOR)
+
+	# The two answers are half-width labels: they stand side by side under
+	# the question, the focused one drawn white.
+	for index:int in 2:
+		var answer:PixelFont = _make_label("ConfirmAnswer" + str(index))
+		answer.anchor_left = 0.25 if index == 0 else 0.55
+		answer.anchor_right = 0.45 if index == 0 else 0.85
+		answer.offset_top = 108.0
+		answer.offset_bottom = 120.0
+		confirm_items.append(answer)
 
 	hint = _make_label("HintLine")
-	hint.offset_top = 164.0
-	hint.offset_bottom = 174.0
-	hint.set_text(HINT_TEXT, Color(0.7, 0.7, 0.7))
+	hint.offset_top = 168.0
+	hint.offset_bottom = 178.0
 	hide()
 
-func _make_label(node_name:String) -> PixelFont:
+func _make_label(node_name:String, top_wide:bool = true) -> PixelFont:
 	var label:PixelFont = PixelFont.new()
 	label.name = node_name
 	label.char_size = Vector2(10, 10)
@@ -93,7 +148,13 @@ func _make_label(node_name:String) -> PixelFont:
 	label.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(label)
-	label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	if top_wide:
+		label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	else:
+		label.anchor_left = 0.0
+		label.anchor_right = 1.0
+		label.offset_right = -8.0
+		label.horizontal_alignment = -1
 	label.offset_top = 0.0
 	label.offset_bottom = 12.0
 	return label
@@ -102,6 +163,9 @@ func open(state:WorldState_class, rooms:Array) -> void:
 	world = state
 	map_rooms = rooms
 	settings_index = 0
+	confirm_exit = false
+	confirm_index = CONFIRM_STAY
+	focus = FOCUS_TABS
 	input_lock = OPEN_LOCK_SECONDS
 	_refresh()
 	show()
@@ -111,7 +175,24 @@ func close() -> void:
 
 func _switch_tab(step:int) -> void:
 	tab_index = posmod(tab_index + step, TABS.size())
+	settings_index = 0
+	focus = FOCUS_TABS
 	_refresh()
+
+# Only the SETTINGS tab has rows to act on; INFO and MAP just show.
+func _content_has_rows() -> bool:
+	return tab_index == TAB_SETTINGS
+
+func _activate_row() -> void:
+	if tab_index != TAB_SETTINGS:
+		return
+	if settings_index == 0:
+		options_requested.emit()
+	else:
+		confirm_exit = true
+		confirm_index = CONFIRM_STAY
+		input_lock = OPEN_LOCK_SECONDS
+		_refresh()
 
 func _refresh() -> void:
 	if not is_instance_valid(hint):
@@ -119,17 +200,40 @@ func _refresh() -> void:
 	for index:int in tab_labels.size():
 		tab_labels[index].set_text(TABS[index], Color.WHITE if index == tab_index else ITEM_COLOR)
 	for index:int in info_lines.size():
-		info_lines[index].set_text(_info_line(index), Color(0.9, 0.9, 0.9))
-		info_lines[index].visible = tab_index == TAB_INFO
+		info_lines[index].set_text(_info_line(index), TEXT_COLOR)
+		info_lines[index].visible = not confirm_exit and tab_index == TAB_INFO
 	for index:int in settings_items.size():
-		settings_items[index].set_text(SETTINGS_LABELS[index], Color.WHITE if index == settings_index else ITEM_COLOR)
-		settings_items[index].visible = tab_index == TAB_SETTINGS
-	map_view.visible = tab_index == TAB_MAP
-	map_legend.visible = tab_index == TAB_MAP
-	if tab_index == TAB_MAP:
-		map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var focused:bool = focus == FOCUS_CONTENT and index == settings_index
+		settings_items[index].set_text(SETTINGS_LABELS[index], Color.WHITE if focused else ITEM_COLOR)
+		settings_items[index].visible = not confirm_exit and tab_index == TAB_SETTINGS
+	settings_note.set_text("PROGRESS IS KEPT AT SAVE POINTS, NOT HERE", DIM_COLOR)
+	settings_note.visible = not confirm_exit and tab_index == TAB_SETTINGS
+	map_view.visible = not confirm_exit and tab_index == TAB_MAP
+	map_legend.visible = not confirm_exit and tab_index == TAB_MAP
+	if tab_index == TAB_MAP and not confirm_exit:
 		map_view.refresh(map_rooms, world, false)
-		map_legend.set_text("GREY ROOM   YELLOW SAVE   GAP EXIT", Color(0.7, 0.7, 0.7))
+		map_legend.set_text("GREY ROOM   YELLOW SAVE   GAP EXIT", DIM_COLOR)
+	for index:int in confirm_lines.size():
+		confirm_lines[index].visible = confirm_exit
+	for index:int in confirm_items.size():
+		var chosen:bool = index == confirm_index
+		confirm_items[index].set_text(CONFIRM_LABELS[index], Color.WHITE if chosen else ITEM_COLOR)
+		confirm_items[index].visible = confirm_exit
+	hint.set_text(_hint_text(), DIM_COLOR)
+	hint.visible = true
+	queue_redraw()
+
+func _hint_text() -> String:
+	if confirm_exit:
+		return "left right choose   space ok   start continue"
+	match tab_index:
+		TAB_SETTINGS:
+			if focus == FOCUS_TABS:
+				return "left right tab   down rows   start resume"
+			return "up down row   shots apply   start resume"
+		TAB_MAP:
+			return "left right tab   start resume"
+	return "left right tab   start resume"
 
 func _info_line(index:int) -> String:
 	if world == null:
@@ -144,7 +248,7 @@ func _info_line(index:int) -> String:
 		3:
 			return "MAP   %d%%" % world.map_percent()
 		4:
-			return "PROGRESS IS SAVED AT SAVE POINTS"
+			return "SAVE POINTS KEEP THE PROGRESS"
 	return ""
 
 func _process(delta:float) -> void:
@@ -153,26 +257,100 @@ func _process(delta:float) -> void:
 	if input_lock > 0.0:
 		input_lock -= delta
 		return
+	if confirm_exit:
+		_process_confirm()
+		return
 	# START is the way back into the room - never a menu action here.
 	if Input.is_action_just_pressed("pause_game") or Input.is_action_just_pressed("ui_cancel"):
 		resume_requested.emit()
 		return
-	if Input.is_action_just_pressed("shoot_left"):
-		_switch_tab(-1)
+	var left:bool = _just("left")
+	var right:bool = _just("right")
+	var up:bool = _just("up")
+	var down:bool = _just("down")
+	if focus == FOCUS_TABS:
+		if Input.is_action_just_pressed("shoot_left") or left:
+			_switch_tab(-1)
+		elif Input.is_action_just_pressed("shoot_right") or right:
+			_switch_tab(1)
+		elif down:
+			if _content_has_rows():
+				focus = FOCUS_CONTENT
+				_refresh()
 		return
-	if Input.is_action_just_pressed("shoot_right"):
-		_switch_tab(1)
-		return
-	if tab_index != TAB_SETTINGS:
-		return
-	if Input.is_action_just_pressed("up") or Input.is_action_just_pressed("ui_up"):
-		settings_index = posmod(settings_index - 1, SETTINGS_LABELS.size())
-		_refresh()
-	elif Input.is_action_just_pressed("down") or Input.is_action_just_pressed("ui_down"):
-		settings_index = posmod(settings_index + 1, SETTINGS_LABELS.size())
-		_refresh()
-	elif Input.is_action_just_pressed("select") or Input.is_action_just_pressed("ui_accept"):
-		if settings_index == 0:
-			options_requested.emit()
+	# Content: the shot buttons act on the row, arrows walk the rows.
+	if up:
+		if tab_index == TAB_SETTINGS and settings_index > 0:
+			settings_index -= 1
+			_refresh()
 		else:
+			focus = FOCUS_TABS
+			_refresh()
+		return
+	if down:
+		if tab_index == TAB_SETTINGS and settings_index < SETTINGS_LABELS.size() - 1:
+			settings_index += 1
+			_refresh()
+		return
+	if Input.is_action_just_pressed("shoot_left") or Input.is_action_just_pressed("shoot_right") or left or right or Input.is_action_just_pressed("select"):
+		_activate_row()
+
+func _just(action:String) -> bool:
+	return Input.is_action_just_pressed(action) or Input.is_action_just_pressed("ui_" + action)
+
+func _process_confirm() -> void:
+	# The last word about a run: left/right pick an answer, SPACE confirms,
+	# START means "continue game" - the safe one.
+	if Input.is_action_just_pressed("pause_game") or Input.is_action_just_pressed("ui_cancel"):
+		_close_confirm()
+		return
+	if _just("left") or Input.is_action_just_pressed("shoot_left"):
+		confirm_index = CONFIRM_LEAVE
+		_refresh()
+		return
+	if _just("right"):
+		confirm_index = CONFIRM_STAY
+		_refresh()
+		return
+	if Input.is_action_just_pressed("shoot_right") or Input.is_action_just_pressed("select"):
+		if confirm_index == CONFIRM_STAY:
+			_close_confirm()
+		else:
+			confirm_exit = false
+			_refresh()
 			exit_requested.emit()
+
+func _close_confirm() -> void:
+	confirm_exit = false
+	confirm_index = CONFIRM_STAY
+	input_lock = OPEN_LOCK_SECONDS * 0.5
+	_refresh()
+
+# ---------------------------------------------------------------- drawing
+
+func _draw() -> void:
+	# One sheet for every tab: dark grey, 85 %, over the frozen room.
+	draw_rect(Rect2(Vector2.ZERO, size), BG_COLOR, true)
+	draw_rect(Rect2(0.0, 0.0, size.x, STRIP_H), STRIP_COLOR, true)
+	draw_rect(Rect2(0.0, STRIP_H, size.x, 1.0), LINE_COLOR, true)
+	# The active tab: bright while the tab bar has the focus, dim inside.
+	var tab_w:float = size.x / float(TABS.size())
+	var marker_color:Color = Color.WHITE if focus == FOCUS_TABS else Color(0.65, 0.65, 0.7)
+	var marker_h:float = 2.0 if focus == FOCUS_TABS else 1.0
+	draw_rect(Rect2(tab_w * float(tab_index), STRIP_H - marker_h, tab_w, marker_h), marker_color, true)
+	if confirm_exit:
+		_draw_confirm_panel()
+		return
+	if tab_index == TAB_SETTINGS and focus == FOCUS_CONTENT:
+		var row_y:float = SETTINGS_TOP + float(settings_index) * SETTINGS_STEP + 4.0
+		draw_rect(Rect2(10.0, row_y, MARKER_SIZE.x, MARKER_SIZE.y), Color.WHITE, true)
+
+func _draw_confirm_panel() -> void:
+	var panel_width:float = minf(size.x - 32.0, 300.0)
+	var panel:Rect2 = Rect2(Vector2((size.x - panel_width) * 0.5, 56.0), Vector2(panel_width, 74.0))
+	draw_rect(panel, PANEL_COLOR, true)
+	draw_rect(panel, Color(0.75, 0.75, 0.8), false, 1.0)
+	# The focused answer gets a frame so the choice is obvious.
+	var focus_rect:Rect2 = Rect2(size.x * 0.22, 104.0, size.x * 0.24, 20.0) if confirm_index == CONFIRM_LEAVE \
+		else Rect2(size.x * 0.50, 104.0, size.x * 0.36, 20.0)
+	draw_rect(focus_rect, Color.WHITE, false, 1.0)

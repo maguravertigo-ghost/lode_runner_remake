@@ -109,7 +109,8 @@ func _ready() -> void:
 		row_labels.append(label)
 	map_view = WorldMapView_class.new()
 	map_view.name = "WorldMapView"
-	map_view.auto_zoom = true
+	map_view.auto_zoom = false
+	map_view.blink_cursor = true
 	map_view.reveal_all = true
 	map_view.show_cursor = true
 	map_view.view_area = Rect2(0.0, 0.0, 320.0, 150.0)
@@ -490,7 +491,9 @@ func _enter_world_editor() -> void:
 	editing_world = true
 	world_name = WorldState_class.DEFAULT_WORLD
 	world_room_id = ""
-	map_view.auto_zoom = true
+	map_view.auto_zoom = false
+	map_view.blink_cursor = true
+	map_view.show_cursor = true
 	_refresh_world_rooms()
 	map_cursor = _start_room_map_cell()
 	_clamp_map_cursor()

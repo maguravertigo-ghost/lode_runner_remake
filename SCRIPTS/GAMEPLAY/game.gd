@@ -25,6 +25,12 @@ var gameplay_active:bool = true
 # never look at any of this.
 const WORLD_ENTRY_GRACE:float = 1.2
 const WORLD_TRANSITION_LOCK:float = 0.4
+# Room fade: quick enough to read as one movement, long enough to hide the
+# swap of the room under the hero.
+const ROOM_FADE_SECONDS:float = 0.18
+# How deep the room fade sits in the canvas: the room (z 0) is under it, the
+# hero is lifted above it for the length of a transition.
+const ROOM_FADE_Z:int = 4080
 # Breadcrumb trail in the console while the mode is young: if a room fails
 # to build the last [WORLD] line tells exactly where it stopped.
 const WORLD_LOG:bool = true
@@ -54,6 +60,10 @@ var level_library:LevelLibrary = LevelLibrary.new()
 var intermission:Intermission_class
 var original_level_cells:Dictionary = {}
 var transition_rect:ColorRect
+# The room fade of a doorway: a black sheet between the room and the hero,
+# so the room melts to black while the hero stays visible and keeps moving
+# in the open, Castlevania style.
+var room_fade:ColorRect
 var flow_busy:bool = false
 @export var camera_sweep_speed:float = 100.0
 
@@ -196,6 +206,14 @@ func _ready() -> void:
 	transition_rect.z_index = 4096
 	get_parent().call_deferred("add_child", transition_rect)
 	transition_rect.call_deferred("set_anchors_and_offsets_preset", Control.PRESET_FULL_RECT)
+	room_fade = ColorRect.new()
+	room_fade.name = "RoomFade"
+	room_fade.color = Color(0, 0, 0, 0)
+	room_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	room_fade.z_as_relative = false
+	room_fade.z_index = ROOM_FADE_Z
+	get_parent().call_deferred("add_child", room_fade)
+	room_fade.call_deferred("set_anchors_and_offsets_preset", Control.PRESET_FULL_RECT)
 	
 	# tile Names~
 	Tile_names = G.Tile.keys()
@@ -1438,6 +1456,30 @@ func wait_intro_gap() -> void:
 		if _intro_skip_pressed():
 			return
 
+# Fade the room only: the hero is lifted over this sheet, so he walks on
+# through the black while the room behind him dissolves.
+func room_fade_to(alpha:float) -> void:
+	if not is_instance_valid(room_fade):
+		return
+	var tween:Tween = create_tween()
+	tween.tween_property(room_fade, "color:a", alpha, ROOM_FADE_SECONDS)
+	await tween.finished
+
+# The sheet must never outlive the world: a black rect left at alpha 1
+# would cover the main menu after the mode is dropped.
+func reset_room_fade() -> void:
+	if is_instance_valid(room_fade):
+		room_fade.color.a = 0.0
+	if is_instance_valid(Player_link):
+		Player_link.z_as_relative = true
+		Player_link.z_index = 0
+
+func set_hero_above_room_fade(above:bool) -> void:
+	if not is_instance_valid(Player_link):
+		return
+	Player_link.z_as_relative = not above
+	Player_link.z_index = ROOM_FADE_Z + 4 if above else 0
+
 func fade_to(alpha:float) -> void:
 	var tween:Tween = create_tween()
 	tween.tween_property(transition_rect, "color:a", alpha, 0.45)
@@ -1896,6 +1938,9 @@ func open_world_menu() -> void:
 func open_world_pause() -> void:
 	if world == null or not is_instance_valid(world_pause):
 		return
+	# A doorway in flight owns the screen: START must not freeze it halfway.
+	if flow_busy or room_busy or transition_lock > 0.0 or gameplay_active == false:
+		return
 	get_tree().paused = true
 	music.pause_all_sfx()
 	world_pause.open(world, world_map_rooms)
@@ -1978,6 +2023,7 @@ func start_world(load_save:bool) -> void:
 	world_mode = true
 	menu_active = false
 	world_hud.setup(world)
+	world_hud.show_bar(false)
 	world_hud.show()
 	pixel_font.hide()
 	set_game_layers_visible(true)
@@ -2019,6 +2065,7 @@ func start_world_sandbox(start_room:String) -> void:
 	world_mode = true
 	menu_active = false
 	world_hud.setup(world)
+	world_hud.show_bar(false)
 	world_hud.show()
 	pixel_font.hide()
 	set_game_layers_visible(true)
@@ -2033,6 +2080,7 @@ func start_world_sandbox(start_room:String) -> void:
 # Leaving through the pause menu EXIT: back to the main menu, classic
 # layers restored, the world state dropped (the file keeps the progress).
 func leave_world_to_menu() -> void:
+	reset_room_fade()
 	if world != null and world.no_save:
 		# A sandbox run came from the world editor: go back to the room.
 		var back_room:String = room_id if room_id != "" else world.room
@@ -2075,6 +2123,7 @@ func sandbox_back_to_editor(back_room:String) -> void:
 	if flow_busy or is_instance_valid(level_editor):
 		return
 	flow_busy = true
+	reset_room_fade()
 	await fade_to(1.0)
 	world_mode = false
 	room_busy = false
@@ -2113,9 +2162,24 @@ func sandbox_back_to_editor(back_room:String) -> void:
 
 # ---------------- rooms ----------------
 
+# Coming up or down a ladder, the hero holds the rung he lands on: the room
+# file points the doorway at a ladder cell, and the walk animation of the
+# ladder is the grip.
+func grab_entry_ladder(side:String) -> void:
+	if not is_instance_valid(Player_link):
+		return
+	if side != "north" and side != "south":
+		return
+	var cell:Vector2i = Vector2i(Player_link.xi, Player_link.yi)
+	if cell.x < 0 or cell.y < 0 or cell.y >= G.Rows or cell.x >= G.Columns:
+		return
+	if G.GRID[cell.y][cell.x] != G.Tile.LADDER and G.GRID[cell.y][cell.x] != G.Tile.WIN_LADDER:
+		return
+	Player_link.enter_state(Character_class.STATE_WALK_LADDER)
+
 # Walk through a doorway: rebuild the target room, put the hero on the
 # entry cell and let the guards sleep for a moment.
-func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false) -> void:
+func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false, side:String = "") -> void:
 	if world == null or room_busy:
 		return
 	room_busy = true
@@ -2123,7 +2187,10 @@ func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false) -> voi
 	save_lock = false
 	transition_lock = WORLD_TRANSITION_LOCK
 	if not instant:
-		await fade_to(1.0)
+		# The hero stays on the dark: the room fades under him, the swap
+		# happens while he is the only thing on screen.
+		set_hero_above_room_fade(true)
+		await room_fade_to(1.0)
 	room_id = id
 	world.room = id
 	world.at = at
@@ -2139,13 +2206,17 @@ func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false) -> voi
 	room_exits = room_data.get("exits", [])
 	room_objects = room_data.get("objects", [])
 	rebuild_world_room(at, facing)
+	# A doorway of the ladder kind drops the hero on the rung, holding it,
+	# instead of standing on it like on a floor.
+	grab_entry_ladder(side)
 	set_game_layers_visible(true)
 	Stage_TILES.show()
 	level_objects.show()
 	pixel_font.hide()
 	update_world_hud()
 	if not instant:
-		await fade_to(0.0)
+		await room_fade_to(0.0)
+		set_hero_above_room_fade(false)
 	gameplay_active = true
 	room_busy = false
 
@@ -2265,8 +2336,10 @@ func place_hero(cell:Vector2i, facing:int) -> void:
 	Player_link.position = Vector2(Player_link.x, Player_link.y)
 	Player_link.face_dir = facing
 	Player_link.Body.scale.x = -facing
-	Player_link.enter_state(Character_class.STATE_IDLE)
+	# The cell must be known before the pose: a ladder pose asks the room
+	# what stands under the feet.
 	Player_link.update_cell_info()
+	Player_link.enter_state(Character_class.STATE_IDLE)
 	G.Player = Player_link
 	# The debug readout follows the hero in world mode: the guards of the
 	# previous room are gone, and their memory must not outlive them.
@@ -2421,7 +2494,7 @@ func update_world_room_state() -> bool:
 				facing = 1
 			_:
 				facing = Player_link.face_dir
-		enter_room(target, at, facing)
+		enter_room(target, at, facing, false, str(doorway.get("side", "")))
 		return true
 	return false
 

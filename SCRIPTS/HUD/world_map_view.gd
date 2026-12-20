@@ -16,8 +16,11 @@ const ROOM_COLOR:Color = Color(0.55, 0.55, 0.55)
 const SAVE_COLOR:Color = Color(0.95, 0.82, 0.25)
 const WALL_COLOR:Color = Color(0.95, 0.95, 0.95)
 const FOG_COLOR:Color = Color(0.07, 0.07, 0.09, 0.75)
-const CURSOR_COLOR:Color = Color(1.0, 1.0, 1.0)
 const SCREEN_LABEL_COLOR:Color = Color(0.85, 0.85, 0.85)
+# Cursor: a fast dark-white blink, 8 times a second.
+const CURSOR_BLINK_SECONDS:float = 0.12
+const CURSOR_ON_COLOR:Color = Color(1.0, 1.0, 1.0)
+const CURSOR_OFF_COLOR:Color = Color(0.12, 0.12, 0.14)
 
 # From LevelLibrary.world_map_rooms(): id, name, map, screens, exits, save.
 var rooms:Array = []
@@ -28,10 +31,16 @@ var cursor:Vector2i = Vector2i.ZERO
 # Where the map is painted inside this control (the pause menu keeps the tab
 # bar above it free).
 var view_area:Rect2 = Rect2(0.0, 22.0, 320.0, 128.0)
-# The tile is 8x8 pixels by design; a small world is scaled up so it does not
-# get lost in the middle of the screen. 1 means the plain 8 px grid.
+# The tile is 8x8 pixels by design - one cell is one camera screen and the
+# hero himself is 16 px, so the map is read at its real scale. `auto_zoom`
+# (kept for a tiny world) scales the grid up, but the default is the plain
+# 8 px grid the author asked for.
 var zoom:int = 1
-var auto_zoom:bool = true
+var auto_zoom:bool = false
+# The author's cursor blinks dark/white so it stands out over grey rooms.
+var blink_cursor:bool = true
+var cursor_blink_timer:float = 0.0
+var cursor_on:bool = true
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -60,6 +69,16 @@ func fit_zoom() -> int:
 func tile_size() -> float:
 	return float(TILE * zoom)
 
+func _process(delta:float) -> void:
+	if not show_cursor or not blink_cursor or not visible:
+		return
+	cursor_blink_timer += delta
+	if cursor_blink_timer < CURSOR_BLINK_SECONDS:
+		return
+	cursor_blink_timer = 0.0
+	cursor_on = not cursor_on
+	queue_redraw()
+
 func set_cursor(cell:Vector2i) -> void:
 	if cursor == cell:
 		return
@@ -83,7 +102,12 @@ func _draw() -> void:
 			_draw_room(room_value, origin)
 	if show_cursor:
 		var cursor_pos:Vector2 = origin + Vector2(cursor) * tile_size()
-		draw_rect(Rect2(cursor_pos, Vector2(tile_size(), tile_size())), CURSOR_COLOR, false, 1.0)
+		var cursor_tile:float = tile_size()
+		var cursor_colour:Color = CURSOR_ON_COLOR if (not blink_cursor or cursor_on) else CURSOR_OFF_COLOR
+		# A one-pixel frame plus a heavier corner: readable on an 8 px cell
+		# without painting over the room the author is looking at.
+		draw_rect(Rect2(cursor_pos, Vector2(cursor_tile, cursor_tile)), cursor_colour, false, 1.0)
+		draw_rect(Rect2(cursor_pos - Vector2(1, 1), Vector2(cursor_tile + 2, cursor_tile + 2)), cursor_colour, false, 1.0)
 
 # Top left corner of the map grid, centred inside view_area.
 func _origin() -> Vector2:

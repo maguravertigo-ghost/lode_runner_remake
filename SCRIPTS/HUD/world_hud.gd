@@ -18,6 +18,7 @@ var save_yes:PixelFont
 var save_no:PixelFont
 var save_choice:int = 0
 var save_open:bool = false
+var bar_visible:bool = true
 var message_timer:float = 0.0
 
 func _ready() -> void:
@@ -59,6 +60,16 @@ func _make_half_label(node_name:String, top:float, anchor_from:float, anchor_to:
 	label.offset_left = 0.0
 	label.offset_right = 0.0
 	return label
+
+# The world hides its top bar: room, gold and the map percentage live in
+# the pause screen now, and the room itself gets the whole screen. The save
+# window and the short messages stay.
+func show_bar(shown:bool) -> void:
+	bar_visible = shown
+	if is_instance_valid(info):
+		info.visible = shown
+	if is_instance_valid(inventory):
+		inventory.visible = shown
 
 func setup(world:WorldState_class) -> void:
 	refresh(world, "")
