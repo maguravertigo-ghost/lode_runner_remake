@@ -482,6 +482,112 @@ static func park_map_rooms(rooms:Array) -> void:
 		var screens:Vector2i = room.get("screens", Vector2i.ONE)
 		next_x = maxi(next_x, cell.x + screens.x)
 
+# ---------------- doors ----------------
+# A door is data, not a tile: the cell the hero has to stand on, the side it
+# opens to, the room behind it and the cell he lands on there. The editor
+# keeps both ends of a door in sync, so a way in is also a way back ("the
+# ears of the puzzle").
+
+static func side_delta(side:String) -> Vector2i:
+	match side:
+		"east":
+			return Vector2i(1, 0)
+		"west":
+			return Vector2i(-1, 0)
+		"north":
+			return Vector2i(0, -1)
+		"south":
+			return Vector2i(0, 1)
+	return Vector2i.ZERO
+
+static func opposite_side(side:String) -> String:
+	match side:
+		"east":
+			return "west"
+		"west":
+			return "east"
+		"north":
+			return "south"
+		"south":
+			return "north"
+	return ""
+
+# The room that owns the map cell next to `map_cell` in this direction.
+func neighbor_room(rooms:Array, map_cell:Vector2i, side:String) -> Dictionary:
+	var delta:Vector2i = side_delta(side)
+	if delta == Vector2i.ZERO:
+		return {}
+	var wanted:Vector2i = map_cell + delta
+	for value:Variant in rooms:
+		if not value is Dictionary:
+			continue
+		var room:Dictionary = value
+		if (room.get("map", Vector2i(-1, -1)) as Vector2i) == wanted:
+			return room
+	return {}
+
+# Where the hero stands in the target room: the opposite edge, on the same
+# row (or column) as the door he left from - the rooms line up like that.
+func door_entry_cell(target_data:Dictionary, side:String, from_cell:Vector2i) -> Vector2i:
+	var width:int = int(target_data.get("width", WorldState_class.SCREEN_CELLS.x))
+	var height:int = int(target_data.get("height", WorldState_class.SCREEN_CELLS.y))
+	var inner_left:int = 1
+	var inner_right:int = maxi(width - 2, 1)
+	var inner_top:int = 1
+	var inner_bottom:int = maxi(height - 2, 1)
+	match side:
+		"east":
+			return Vector2i(inner_left, clampi(from_cell.y, inner_top, inner_bottom))
+		"west":
+			return Vector2i(inner_right, clampi(from_cell.y, inner_top, inner_bottom))
+		"south":
+			return Vector2i(clampi(from_cell.x, inner_left, inner_right), inner_top)
+		"north":
+			return Vector2i(clampi(from_cell.x, inner_left, inner_right), inner_bottom)
+	return Vector2i(inner_left, inner_top)
+
+static func door_at(data:Dictionary, cell:Vector2i) -> Dictionary:
+	var exit_values:Variant = data.get("exits", [])
+	if not exit_values is Array:
+		return {}
+	for value:Variant in (exit_values as Array):
+		if not value is Dictionary:
+			continue
+		var doorway:Dictionary = value
+		if WorldState_class.cell_from_array(doorway.get("cell", []), Vector2i(-1, -1)) == cell:
+			return doorway
+	return {}
+
+# Replace (or add) the door standing on `cell`.
+static func set_exit_entry(exits:Array, cell:Vector2i, side:String, to:String, at:Vector2i) -> Array:
+	var kept:Array = []
+	for value:Variant in exits:
+		if not value is Dictionary:
+			continue
+		if WorldState_class.cell_from_array((value as Dictionary).get("cell", []), Vector2i(-1, -1)) == cell:
+			continue
+		kept.append(value)
+	kept.append({"cell": [cell.x, cell.y], "side": side, "to": to, "at": [at.x, at.y]})
+	return kept
+
+static func drop_exit_entry(exits:Array, cell:Vector2i) -> Array:
+	var kept:Array = []
+	for value:Variant in exits:
+		if not value is Dictionary:
+			continue
+		if WorldState_class.cell_from_array((value as Dictionary).get("cell", []), Vector2i(-1, -1)) == cell:
+			continue
+		kept.append(value)
+	return kept
+
+# Write only the doors of a room, leaving its tiles as they are on disk.
+func write_room_exits(room_id:String, exits:Array) -> bool:
+	var data:Dictionary = load_world_room(room_id)
+	if data.is_empty():
+		return false
+	data["exits"] = exits
+	return save_world_room(room_id, data)
+
 # A fresh room for the world editor: one screen of concrete with a floor and
 # the hero standing on it. Doorways, gold and guards are painted after.
 func new_world_room(world_name:String, room_id:String, map_cell:Vector2i) -> Dictionary:

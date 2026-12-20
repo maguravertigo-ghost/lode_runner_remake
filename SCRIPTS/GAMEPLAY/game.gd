@@ -44,6 +44,9 @@ var world_map_rooms:Array = []
 var room_id:String = ""
 var room_data:Dictionary = {}
 var room_exits:Array = []
+# The cell the hero was just dropped on: it may be a door (the way back),
+# and it must not fire until he steps off it.
+var door_entry_cell:Vector2i = Vector2i(-999, -999)
 var room_objects:Array = []
 var room_rect:Rect2i = Rect2i()
 var world_markers:Array[Node2D] = []
@@ -2211,6 +2214,11 @@ func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false, side:S
 	room_exits = room_data.get("exits", [])
 	room_objects = room_data.get("objects", [])
 	rebuild_world_room(at, facing)
+	# The cell the hero stands on is a door often enough (the way back sits
+	# on the landing cell): it stays quiet until he steps off.
+	door_entry_cell = at
+	if is_instance_valid(Player_link):
+		door_entry_cell = Vector2i(Player_link.xi, Player_link.yi)
 	# A doorway of the ladder kind drops the hero on the rung, holding it,
 	# instead of standing on it like on a floor.
 	grab_entry_ladder(side)
@@ -2500,6 +2508,9 @@ func update_world_room_state() -> bool:
 		if not save_lock and transition_lock <= 0.0 and save_cell == cell:
 			open_world_save_prompt()
 			return true
+	# Step off the cell the doorway dropped him on before any door may fire.
+	if cell != door_entry_cell:
+		door_entry_cell = Vector2i(-999, -999)
 	# Doorways: standing on the exit cell walks to the next room.
 	if transition_lock > 0.0:
 		return false
@@ -2508,7 +2519,7 @@ func update_world_room_state() -> bool:
 			continue
 		var doorway:Dictionary = exit
 		var exit_cell:Vector2i = WorldState_class.cell_from_array(doorway.get("cell", []), Vector2i(-1, -1))
-		if exit_cell != cell:
+		if exit_cell != cell or cell == door_entry_cell:
 			continue
 		var target:String = str(doorway.get("to", ""))
 		if target == "":
