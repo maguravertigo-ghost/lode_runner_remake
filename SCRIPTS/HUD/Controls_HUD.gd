@@ -37,7 +37,7 @@ func _ready() -> void:
 	Hide_ALL_Buttons()
 	var version_label:Label = Label.new()
 	version_label.name = "VersionLabel"
-	version_label.text = "v0.3.00-dev | G: pause | C: paths | N: gold | H: select"
+	version_label.text = "v0.3.01-dev | G: pause | C: paths | N: gold | H: select"
 	VBOX_Container.add_child(version_label)
 	
 	G.GAME.Debug_Window.visible = false
@@ -116,21 +116,33 @@ func _process(_delta: float) -> void:
 		G.FLAGS.ACTION_RIGHT = G.ZERO
 	
 	
-	VBOX_Container.get_child(0).text = "x: " + str(G.Observe_Target.x)#+" / y: " + str(G.Observe_Target.y)
-	VBOX_Container.get_child(1).text = "y: " + str(G.Observe_Target.y)#+" / y: " + str(G.Observe_Target.y)
-	VBOX_Container.get_child(2).text = "x_offset: " + str(G.Observe_Target.x_offset)
-	VBOX_Container.get_child(3).text = "y_offset: " + str(G.Observe_Target.y_offset)
-	VBOX_Container.get_child(4).text = "xi: " + str(G.Observe_Target.xi)
-	VBOX_Container.get_child(5).text = "yi: " + str(G.Observe_Target.yi)
-	VBOX_Container.get_child(6).text = "cell: " + str(G.Observe_Target.current_cell_value)
-	VBOX_Container.get_child(7).text = "state: " + All_States_ARR[G.Observe_Target.state]
-	VBOX_Container.get_child(8).text = "anim: " + G.Observe_Target.Body.animation
-	VBOX_Container.get_child(9).text = "frame: " + str(G.Observe_Target.Body.frame)
-	VBOX_Container.get_child(10).text = "anim speed: " + str(G.Observe_Target.ANIM.anim_speed)
-	VBOX_Container.get_child(11).text = "delay w/t/i: " + str(G.Observe_Target.walk_to_idle_delay)
-	VBOX_Container.get_child(12).text = "shot_delay: " + str(G.Player.shot_delay)
-	VBOX_Container.get_child(13).text = "after_shot_delay: " + str(G.Player.after_shot_delay)
-	
+	# Debug readout of the observed character. Room rebuilds free nodes
+	# (the world mode rebuilds a room on every doorway), so the target can be
+	# a freed instance: reading .x off it would spam the console forever.
+	var observe:Character_class = G.Observe_Target
+	if is_instance_valid(observe) and is_instance_valid(observe.Body) and is_instance_valid(observe.ANIM):
+		VBOX_Container.get_child(0).text = "x: " + str(observe.x)
+		VBOX_Container.get_child(1).text = "y: " + str(observe.y)
+		VBOX_Container.get_child(2).text = "x_offset: " + str(observe.x_offset)
+		VBOX_Container.get_child(3).text = "y_offset: " + str(observe.y_offset)
+		VBOX_Container.get_child(4).text = "xi: " + str(observe.xi)
+		VBOX_Container.get_child(5).text = "yi: " + str(observe.yi)
+		VBOX_Container.get_child(6).text = "cell: " + str(observe.current_cell_value)
+		VBOX_Container.get_child(7).text = "state: " + str(All_States_ARR[observe.state])
+		VBOX_Container.get_child(8).text = "anim: " + observe.Body.animation
+		VBOX_Container.get_child(9).text = "frame: " + str(observe.Body.frame)
+		VBOX_Container.get_child(10).text = "anim speed: " + str(observe.ANIM.anim_speed)
+		VBOX_Container.get_child(11).text = "delay w/t/i: " + str(observe.walk_to_idle_delay)
+	else:
+		for index:int in 12:
+			if index < VBOX_Container.get_child_count():
+				var row_node:Node = VBOX_Container.get_child(index)
+				if row_node is Label:
+					(row_node as Label).text = "-"
+	if is_instance_valid(G.Player):
+		VBOX_Container.get_child(12).text = "shot_delay: " + str(G.Player.shot_delay)
+		VBOX_Container.get_child(13).text = "after_shot_delay: " + str(G.Player.after_shot_delay)
+
 	# additional check~
 	var cursor_coord_vec:Vector2 = G.CAM.get_local_mouse_position()
 	var tr_indexes_vec:Vector2i = (cursor_coord_vec / 16 as Vector2i)

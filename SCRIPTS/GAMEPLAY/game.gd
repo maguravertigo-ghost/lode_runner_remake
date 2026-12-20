@@ -25,6 +25,9 @@ var gameplay_active:bool = true
 # never look at any of this.
 const WORLD_ENTRY_GRACE:float = 1.2
 const WORLD_TRANSITION_LOCK:float = 0.4
+# Breadcrumb trail in the console while the mode is young: if a room fails
+# to build the last [WORLD] line tells exactly where it stopped.
+const WORLD_LOG:bool = true
 var world_mode:bool = false
 var world:WorldState_class = null
 var world_menu:WorldMenu_class = null
@@ -1847,6 +1850,10 @@ func finish_hero_death() -> void:
 # rooms are a graph, the hero walks from doorway to doorway, gold never
 # comes back once collected and only the save rooms write the world file.
 
+func world_log(message:String) -> void:
+	if WORLD_LOG:
+		print("[WORLD] ", message)
+
 func open_world_menu() -> void:
 	if flow_busy or world_mode:
 		return
@@ -1900,8 +1907,10 @@ func start_world(load_save:bool) -> void:
 		await fade_to(0.0)
 		flow_busy = false
 		return
+	world_log("start " + world_name + " room=" + str(start.room) + " at=" + str(start.at))
 	world = WorldState_class.new()
 	world.total_gold = level_library.world_total_gold(world_name)
+	world_log("rooms=" + str(level_library.world_room_ids(world_name).size()) + " gold_in_world=" + str(world.total_gold))
 	var loaded:bool = load_save and world.load_save()
 	if not loaded:
 		world.begin_new(world_name, str(start.room), start.at)
@@ -1912,6 +1921,10 @@ func start_world(load_save:bool) -> void:
 	pixel_font.hide()
 	set_game_layers_visible(true)
 	await enter_room(world.room, world.at, 1, true)
+	if not world_mode:
+		# The room could not be built: enter_room already went back to the menu.
+		flow_busy = false
+		return
 	await fade_to(0.0)
 	music.play_observe()
 	flow_busy = false
@@ -1968,9 +1981,11 @@ func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false) -> voi
 	room_data = level_library.load_world_room(id)
 	if room_data.is_empty():
 		push_error("World room not found: " + id)
+		world_log("MISSING room " + id + " - back to the menu")
 		room_busy = false
-		gameplay_active = true
+		await leave_world_to_menu()
 		return
+	world_log("enter " + id + " at " + str(at))
 	room_exits = room_data.get("exits", [])
 	room_objects = room_data.get("objects", [])
 	rebuild_world_room(at, facing)
@@ -2076,6 +2091,9 @@ func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
 	CAM_link.queue_redraw()
 	entry_grace = WORLD_ENTRY_GRACE
 	transition_lock = WORLD_TRANSITION_LOCK
+	world_log("room %s %dx%d grid=%dx%d gold=%d bots=%d hero=%s" % [
+		room_id, room_size.x, room_size.y, G.Columns, G.Rows, GOLD_TOTAL, BOT_TOTAL,
+		str(is_instance_valid(Player_link))])
 
 func place_hero(cell:Vector2i, facing:int) -> void:
 	if not is_instance_valid(Player_link):
@@ -2094,6 +2112,10 @@ func place_hero(cell:Vector2i, facing:int) -> void:
 	Player_link.enter_state(Character_class.STATE_IDLE)
 	Player_link.update_cell_info()
 	G.Player = Player_link
+	# The debug readout follows the hero in world mode: the guards of the
+	# previous room are gone, and their memory must not outlive them.
+	G.Observe_Target = Player_link
+	world_log("hero at " + str(cell))
 
 # Piles the hero already collected are gone for good: the room is rebuilt
 # from its file and every pile whose HOME cell is in the save is dropped.
