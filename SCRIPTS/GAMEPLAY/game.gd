@@ -1046,9 +1046,13 @@ func get_position_from_GRID_indexes(param_Index_vec:Vector2i) -> Vector2i:
 	
 	return Vector2(x_pos, y_pos)
 
-func create_Player_Character(param_Index_vec:Vector2i) -> void:
+func create_Player_Character(param_Index_vec:Vector2i, erase_cell:bool = true) -> void:
 	hero_spawn_index = param_Index_vec
-	erase_room_cell(param_Index_vec)
+	# A classic stage digs the hero marker out of the frame; a world room
+	# spawns him on a doorway cell that is already empty, and must not have
+	# its wall eaten by the spawn.
+	if erase_cell:
+		erase_room_cell(param_Index_vec)
 	prints("# create_Player_Character~ param_Index_vec: ", param_Index_vec)
 	Player_link = G.Player_SRC.instantiate()
 	Player_link.position = get_position_from_GRID_indexes(param_Index_vec)
@@ -2302,7 +2306,12 @@ func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
 	exit_reveal_index = 0
 	exit_reveal_timer = 0.0
 	Init_Stage()
-	place_hero(at_cell, facing)
+	# A world room needs no hero marker of its own: the doorway says where
+	# the hero stands. The marker is only read when the world starts.
+	var entry:Vector2i = safe_hero_cell(at_cell)
+	if not is_instance_valid(Player_link):
+		create_Player_Character(entry, false)
+	place_hero(entry, facing)
 	apply_world_gold_state()
 	build_world_objects()
 	PATH_GRID.clear()
@@ -2322,6 +2331,24 @@ func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
 	world_log("room %s %dx%d grid=%dx%d gold=%d bots=%d hero=%s" % [
 		room_id, room_size.x, room_size.y, G.Columns, G.Rows, GOLD_TOTAL, BOT_TOTAL,
 		str(is_instance_valid(Player_link))])
+
+# Is the cell free for the hero's feet (the room may have been redrawn since
+# the doorway was written)?
+func cell_is_free_for_hero(cell:Vector2i) -> bool:
+	if cell.x < 0 or cell.y < 0 or cell.x >= G.Columns or cell.y >= G.Rows:
+		return false
+	return GRID[cell.y][cell.x] < G.Tile.BRICKS
+
+# The doorway cell if it still works, otherwise the first free cell from the
+# bottom of the room: a redrawn room must never drop the hero inside a wall.
+func safe_hero_cell(preferred:Vector2i) -> Vector2i:
+	if cell_is_free_for_hero(preferred):
+		return preferred
+	for row:int in range(G.Rows - 1, -1, -1):
+		for column:int in G.Columns:
+			if GRID[row][column] < G.Tile.BRICKS:
+				return Vector2i(column, row)
+	return preferred
 
 func place_hero(cell:Vector2i, facing:int) -> void:
 	if not is_instance_valid(Player_link):

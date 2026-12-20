@@ -47,6 +47,9 @@ const BORDER_COLOR:Color = Color.WHITE
 const HINT_COLOR:Color = Color(0.8, 0.8, 0.8)
 const GRID_COLOR:Color = Color(0.28, 0.28, 0.28, 0.5)
 const SCREEN_GRID_COLOR:Color = Color(0.55, 0.7, 1.0, 0.65)
+# Doorways are data, not tiles: the editor paints them so the author can see
+# where the room actually lets the hero out.
+const EXIT_COLOR:Color = Color(1.0, 0.62, 0.15, 0.9)
 const OPEN_LOCK_SECONDS:float = 0.2
 const CURSOR_BLINK_MSEC:int = 800
 const REPEAT_DELAY:float = 0.3
@@ -650,6 +653,36 @@ func _enter_world_room(room_id:String) -> void:
 	queue_redraw()
 	input_lock = OPEN_LOCK_SECONDS
 
+# Every doorway of the room under edit: a frame on its cell plus a thicker
+# bar on the side it opens to (north = top edge, east = right edge...).
+func _draw_world_exits() -> void:
+	if not editing_world:
+		return
+	var exit_values:Variant = data.get("exits", [])
+	if not exit_values is Array:
+		return
+	var cam = G.CAM
+	var cell_offset:float = _cell_offset()
+	var box:float = G.Box_W
+	for value:Variant in (exit_values as Array):
+		if not value is Dictionary:
+			continue
+		var doorway:Dictionary = value
+		var cell:Vector2i = WorldState_class.cell_from_array(doorway.get("cell", []), Vector2i(-1, -1))
+		if cell.x < 0 or cell.y < 0:
+			continue
+		var top_left:Vector2 = Vector2((cell.x + cell_offset) * box, (cell.y + cell_offset) * box) + Vector2(cam.position)
+		draw_rect(Rect2(top_left + Vector2(1.0, 1.0), Vector2(box - 2.0, box - 2.0)), EXIT_COLOR, false, 1.0)
+		match str(doorway.get("side", "")):
+			"north":
+				draw_rect(Rect2(top_left, Vector2(box, 3.0)), EXIT_COLOR, true)
+			"south":
+				draw_rect(Rect2(top_left + Vector2(0.0, box - 3.0), Vector2(box, 3.0)), EXIT_COLOR, true)
+			"west":
+				draw_rect(Rect2(top_left, Vector2(3.0, box)), EXIT_COLOR, true)
+			"east":
+				draw_rect(Rect2(top_left + Vector2(box - 3.0, 0.0), Vector2(3.0, box)), EXIT_COLOR, true)
+
 # =============================================================
 #  SCREEN GRID
 # =============================================================
@@ -781,6 +814,7 @@ func _draw() -> void:
 		return
 	if win == Win.NONE:
 		_draw_grid()
+		_draw_world_exits()
 		_draw_cursor()
 		return
 	if win == Win.PICKER:

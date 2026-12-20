@@ -33,7 +33,7 @@ const FOCUS_CONTENT:int = 1
 # lost run must never be one stray press away.
 const CONFIRM_LEAVE:int = 0
 const CONFIRM_STAY:int = 1
-const CONFIRM_LABELS:Array[String] = ["I'M SURE", "CONTINUE GAME"]
+const CONFIRM_LABELS:Array[String] = ["i'm sure", "continue game"]
 
 const BG_COLOR:Color = Color(0.16, 0.16, 0.18, 0.85)
 const STRIP_COLOR:Color = Color(0.10, 0.10, 0.12, 0.92)
@@ -120,8 +120,8 @@ func _ready() -> void:
 		line.offset_bottom = line.offset_top + 11.0
 		line.scale_factor = 1.0
 		confirm_lines.append(line)
-	confirm_lines[0].set_text("ARE YOU SURE YOU WANT TO EXIT?", Color.WHITE)
-	confirm_lines[1].set_text("ALL UNSAVED PROGRESS WILL BE LOST", DIM_COLOR)
+	confirm_lines[0].set_text("are you sure you want to exit?", Color.WHITE)
+	confirm_lines[1].set_text("all unsaved progress will be lost", DIM_COLOR)
 
 	# The two answers are half-width labels: they stand side by side under
 	# the question, the focused one drawn white.
@@ -206,13 +206,13 @@ func _refresh() -> void:
 		var focused:bool = focus == FOCUS_CONTENT and index == settings_index
 		settings_items[index].set_text(SETTINGS_LABELS[index], Color.WHITE if focused else ITEM_COLOR)
 		settings_items[index].visible = not confirm_exit and tab_index == TAB_SETTINGS
-	settings_note.set_text("PROGRESS IS KEPT AT SAVE POINTS, NOT HERE", DIM_COLOR)
+	settings_note.set_text("progress is kept at save points, not here", DIM_COLOR)
 	settings_note.visible = not confirm_exit and tab_index == TAB_SETTINGS
 	map_view.visible = not confirm_exit and tab_index == TAB_MAP
 	map_legend.visible = not confirm_exit and tab_index == TAB_MAP
 	if tab_index == TAB_MAP and not confirm_exit:
 		map_view.refresh(map_rooms, world, false)
-		map_legend.set_text("GREY ROOM   YELLOW SAVE   GAP EXIT", DIM_COLOR)
+		map_legend.set_text("grey room   yellow save   gap exit", DIM_COLOR)
 	for index:int in confirm_lines.size():
 		confirm_lines[index].visible = confirm_exit
 	for index:int in confirm_items.size():
@@ -240,15 +240,15 @@ func _info_line(index:int) -> String:
 		return ""
 	match index:
 		0:
-			return "ROOM   " + WorldState_class.short_room(world.room)
+			return "room   " + WorldState_class.short_room(world.room).to_lower()
 		1:
-			return "GOLD   %d / %d" % [world.hero_gold, world.total_gold]
+			return "gold   %d / %d" % [world.hero_gold, world.total_gold]
 		2:
-			return "CRYSTALS   BLUE %d   RED %d" % [world.crystal_count("blue"), world.crystal_count("red")]
+			return "crystals   blue %d   red %d" % [world.crystal_count("blue"), world.crystal_count("red")]
 		3:
-			return "MAP   %d%%" % world.map_percent()
+			return "map   %d%%" % world.map_percent()
 		4:
-			return "SAVE POINTS KEEP THE PROGRESS"
+			return "progress is kept at save points"
 	return ""
 
 func _process(delta:float) -> void:
