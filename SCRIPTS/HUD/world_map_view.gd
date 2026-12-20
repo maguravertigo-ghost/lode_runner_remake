@@ -28,6 +28,10 @@ var cursor:Vector2i = Vector2i.ZERO
 # Where the map is painted inside this control (the pause menu keeps the tab
 # bar above it free).
 var view_area:Rect2 = Rect2(0.0, 22.0, 320.0, 128.0)
+# The tile is 8x8 pixels by design; a small world is scaled up so it does not
+# get lost in the middle of the screen. 1 means the plain 8 px grid.
+var zoom:int = 1
+var auto_zoom:bool = true
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -38,7 +42,23 @@ func refresh(map_rooms:Array, state:WorldState_class, reveal:bool) -> void:
 	rooms = map_rooms
 	world = state
 	reveal_all = reveal
+	if auto_zoom:
+		zoom = fit_zoom()
 	queue_redraw()
+
+# How much the 8 px grid can be scaled without leaving view_area.
+func fit_zoom() -> int:
+	var bounds:Rect2i = _room_bounds()
+	var need:Vector2 = Vector2(bounds.size) * float(TILE)
+	if need.x <= 0.0 or need.y <= 0.0:
+		return 1
+	var fit:int = mini(
+		int(floor(view_area.size.x / need.x)),
+		int(floor(view_area.size.y / need.y)))
+	return clampi(fit, 1, 4)
+
+func tile_size() -> float:
+	return float(TILE * zoom)
 
 func set_cursor(cell:Vector2i) -> void:
 	if cursor == cell:
@@ -49,7 +69,8 @@ func set_cursor(cell:Vector2i) -> void:
 # The grid cell under a point of this control, or (-1,-1) outside the map.
 func cursor_from_position(point:Vector2) -> Vector2i:
 	var origin:Vector2 = _origin()
-	var cell:Vector2i = Vector2i(floori((point.x - origin.x) / float(TILE)), floori((point.y - origin.y) / float(TILE)))
+	var tile:float = tile_size()
+	var cell:Vector2i = Vector2i(floori((point.x - origin.x) / tile), floori((point.y - origin.y) / tile))
 	return cell
 
 func _draw() -> void:
@@ -61,15 +82,16 @@ func _draw() -> void:
 		if room_value is Dictionary:
 			_draw_room(room_value, origin)
 	if show_cursor:
-		var cursor_pos:Vector2 = origin + Vector2(cursor) * float(TILE)
-		draw_rect(Rect2(cursor_pos, Vector2(TILE, TILE)), CURSOR_COLOR, false, 1.0)
+		var cursor_pos:Vector2 = origin + Vector2(cursor) * tile_size()
+		draw_rect(Rect2(cursor_pos, Vector2(tile_size(), tile_size())), CURSOR_COLOR, false, 1.0)
 
 # Top left corner of the map grid, centred inside view_area.
 func _origin() -> Vector2:
 	var bounds:Rect2i = _room_bounds()
-	var map_size:Vector2 = Vector2(bounds.size) * float(TILE)
+	var tile:float = tile_size()
+	var map_size:Vector2 = Vector2(bounds.size) * tile
 	var origin:Vector2 = view_area.position + (view_area.size - map_size) * 0.5
-	return origin - Vector2(bounds.position) * float(TILE)
+	return origin - Vector2(bounds.position) * tile
 
 func _room_bounds() -> Rect2i:
 	var min_cell:Vector2i = Vector2i(4096, 4096)
@@ -97,7 +119,8 @@ func _draw_room(room:Dictionary, origin:Vector2) -> void:
 	var room_id:String = str(room.get("id", ""))
 	var screens:Vector2i = room.get("screens", Vector2i.ONE)
 	var cell:Vector2i = room.get("map", Vector2i.ZERO)
-	var room_pos:Vector2 = origin + Vector2(cell) * float(TILE)
+	var tile:float = tile_size()
+	var room_pos:Vector2 = origin + Vector2(cell) * tile
 	var fill:Color = SAVE_COLOR if bool(room.get("save", false)) else ROOM_COLOR
 	var any_visible:bool = false
 	for sy:int in screens.y:
@@ -105,13 +128,13 @@ func _draw_room(room:Dictionary, origin:Vector2) -> void:
 			if not _screen_visible(room_id, Vector2i(sx, sy)):
 				continue
 			any_visible = true
-			draw_rect(Rect2(room_pos + Vector2(sx * TILE, sy * TILE), Vector2(TILE, TILE)), fill, true)
+			draw_rect(Rect2(room_pos + Vector2(sx, sy) * tile, Vector2(tile, tile)), fill, true)
 	if not any_visible:
 		return
 	# The outline of the whole room, with a gap where it opens into the next
 	# one. Exits carry the wall they belong to, so a two screen wide room
 	# still gets a single opening.
-	var size:Vector2 = Vector2(screens) * float(TILE)
+	var size:Vector2 = Vector2(screens) * tile
 	var exits:Array = room.get("exits", [])
 	_draw_wall(room_pos, size, "north", exits)
 	_draw_wall(room_pos, size, "south", exits)
@@ -120,20 +143,21 @@ func _draw_room(room:Dictionary, origin:Vector2) -> void:
 
 func _draw_wall(pos:Vector2, size:Vector2, side:String, exits:Array) -> void:
 	var is_open:bool = exits.has(side)
+	var gap:float = GAP * float(zoom)
 	match side:
 		"north", "south":
 			var y:float = pos.y if side == "north" else pos.y + size.y
 			if is_open:
 				var cx:float = pos.x + size.x * 0.5
-				draw_line(Vector2(pos.x, y), Vector2(cx - GAP * 0.5, y), WALL_COLOR, 1.0)
-				draw_line(Vector2(cx + GAP * 0.5, y), Vector2(pos.x + size.x, y), WALL_COLOR, 1.0)
+				draw_line(Vector2(pos.x, y), Vector2(cx - gap * 0.5, y), WALL_COLOR, 1.0)
+				draw_line(Vector2(cx + gap * 0.5, y), Vector2(pos.x + size.x, y), WALL_COLOR, 1.0)
 			else:
 				draw_line(Vector2(pos.x, y), Vector2(pos.x + size.x, y), WALL_COLOR, 1.0)
 		"west", "east":
 			var x:float = pos.x if side == "west" else pos.x + size.x
 			if is_open:
 				var cy:float = pos.y + size.y * 0.5
-				draw_line(Vector2(x, pos.y), Vector2(x, cy - GAP * 0.5), WALL_COLOR, 1.0)
-				draw_line(Vector2(x, cy + GAP * 0.5), Vector2(x, pos.y + size.y), WALL_COLOR, 1.0)
+				draw_line(Vector2(x, pos.y), Vector2(x, cy - gap * 0.5), WALL_COLOR, 1.0)
+				draw_line(Vector2(x, cy + gap * 0.5), Vector2(x, pos.y + size.y), WALL_COLOR, 1.0)
 			else:
 				draw_line(Vector2(x, pos.y), Vector2(x, pos.y + size.y), WALL_COLOR, 1.0)
