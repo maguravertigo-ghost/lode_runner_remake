@@ -537,6 +537,7 @@ func open_editor() -> void:
 	level_editor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	level_editor.closed.connect(close_editor)
 	level_editor.test_requested.connect(editor_start_test)
+	level_editor.world_test_requested.connect(editor_world_test)
 	level_editor.test_exited.connect(editor_end_test)
 	level_editor.open()
 	music.play_observe()
@@ -568,6 +569,12 @@ func close_editor() -> void:
 
 # TEST STAGE: run the edited map as the game, without the level intro.
 # START over the running test opens the editor's CONTINUE / BACK window.
+# WORLD EDITOR -> TEST ROOM: play the room with its doorways.
+func editor_world_test(room_id:String) -> void:
+	if flow_busy or not is_instance_valid(level_editor):
+		return
+	start_world_sandbox(room_id)
+
 func editor_start_test(level_data:Dictionary) -> void:
 	if flow_busy or not is_instance_valid(level_editor):
 		return
@@ -1983,9 +1990,54 @@ func start_world(load_save:bool) -> void:
 	music.play_observe()
 	flow_busy = false
 
+# The world editor plays a room with its real doorways before saving it:
+# same world machinery, but nothing is written and a death returns to the
+# room under test.
+func start_world_sandbox(start_room:String) -> void:
+	if flow_busy or world_mode:
+		return
+	flow_busy = true
+	var world_name:String = WorldState_class.DEFAULT_WORLD
+	var start_data:Dictionary = level_library.load_world_room(start_room)
+	if start_data.is_empty():
+		push_error("World sandbox: no room " + start_room)
+		flow_busy = false
+		return
+	await fade_to(1.0)
+	if is_instance_valid(level_editor):
+		level_editor.queue_free()
+		level_editor = null
+	editor_test_mode = false
+	world_log("sandbox " + start_room)
+	world = WorldState_class.new()
+	world.no_save = true
+	world.total_gold = level_library.world_total_gold(world_name)
+	world.begin_new(world_name, start_room, level_library.hero_cell_of(start_data))
+	world.total_screens = level_library.world_total_screens(world_name)
+	world_map_rooms = level_library.world_map_rooms(world_name)
+	park_rooms_without_map_cell()
+	world_mode = true
+	menu_active = false
+	world_hud.setup(world)
+	world_hud.show()
+	pixel_font.hide()
+	set_game_layers_visible(true)
+	await enter_room(start_room, world.at, 1, true)
+	if not world_mode:
+		flow_busy = false
+		return
+	await fade_to(0.0)
+	music.play_observe()
+	flow_busy = false
+
 # Leaving through the pause menu EXIT: back to the main menu, classic
 # layers restored, the world state dropped (the file keeps the progress).
 func leave_world_to_menu() -> void:
+	if world != null and world.no_save:
+		# A sandbox run came from the world editor: go back to the room.
+		var back_room:String = room_id if room_id != "" else world.room
+		await sandbox_back_to_editor(back_room)
+		return
 	await fade_to(1.0)
 	world_mode = false
 	room_busy = false
@@ -2016,6 +2068,48 @@ func leave_world_to_menu() -> void:
 	menu_active = true
 	music.play_menu()
 	await fade_to(0.0)
+
+# Sandbox -> editor: the world layers are dropped and the tile editor opens
+# on the room that was just played.
+func sandbox_back_to_editor(back_room:String) -> void:
+	if flow_busy or is_instance_valid(level_editor):
+		return
+	flow_busy = true
+	await fade_to(1.0)
+	world_mode = false
+	room_busy = false
+	entry_grace = 0.0
+	transition_lock = 0.0
+	save_lock = false
+	world = null
+	room_id = ""
+	room_data = {}
+	room_exits.clear()
+	room_objects.clear()
+	room_crystals.clear()
+	room_sockets.clear()
+	clear_world_markers()
+	visible_top_row = 1
+	if is_instance_valid(world_hud):
+		world_hud.hide()
+	if is_instance_valid(world_pause):
+		world_pause.hide()
+	if is_instance_valid(sparkles):
+		sparkles.clear_sparks()
+	music.stop_observe()
+	set_game_layers_visible(false)
+	level_editor = LevelEditor_class.new()
+	level_editor.name = "LevelEditor"
+	Game_Window.add_child(level_editor)
+	level_editor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	level_editor.closed.connect(close_editor)
+	level_editor.test_requested.connect(editor_start_test)
+	level_editor.world_test_requested.connect(editor_world_test)
+	level_editor.test_exited.connect(editor_end_test)
+	level_editor.open_world_room(back_room)
+	music.play_observe()
+	await fade_to(0.0)
+	flow_busy = false
 
 # ---------------- rooms ----------------
 
@@ -2062,6 +2156,11 @@ func configure_world_room() -> bool:
 		return false
 	G.Columns = room_size.x
 	G.Rows = room_size.y
+	# The TileMap stays anchored exactly like the classic rooms: tiles are
+	# stored in room coordinates plus the rectangle origin. Without this the
+	# room inherited the offset of the last classic stage and drew itself
+	# shifted (a screen with no room on it).
+	Stage_TILES.position = -Vector2(room_origin * G.Box_W)
 	# The world rooms have no hidden headroom: the whole rectangle plays.
 	visible_top_row = 0
 	return true
@@ -2076,17 +2175,17 @@ func install_world_room_data(data:Dictionary) -> bool:
 	var height:int = int(data.get("height", 0))
 	if width < 3 or height < 3:
 		return false
-	Stage_TILES.clear()
-	for row:int in height:
-		for column:int in width:
-			var tile:int = int(data.tiles[row][column])
-			if tile != G.EMPTY_CELL:
-				Stage_TILES.set_cell(Vector2i(column, row), 0, Vector2i(tile, 0))
 	var rect_value:Variant = data.get("rect", null)
 	if rect_value is Array and (rect_value as Array).size() >= 4:
 		room_rect = Rect2i(int(rect_value[0]), int(rect_value[1]), int(rect_value[2]), int(rect_value[3]))
 	else:
 		room_rect = Rect2i(0, 0, width, height)
+	Stage_TILES.clear()
+	for row:int in height:
+		for column:int in width:
+			var tile:int = int(data.tiles[row][column])
+			if tile != G.EMPTY_CELL:
+				Stage_TILES.set_cell(Vector2i(column, row) + room_rect.position, 0, Vector2i(tile, 0))
 	return true
 
 func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
@@ -2329,17 +2428,7 @@ func update_world_room_state() -> bool:
 # Rooms without a map cell (old files, quick tests) go into a single row so
 # the map still has something to draw.
 func park_rooms_without_map_cell() -> void:
-	var next_x:int = 0
-	for value:Variant in world_map_rooms:
-		if not value is Dictionary:
-			continue
-		var room:Dictionary = value
-		var cell:Vector2i = room.get("map", Vector2i(-1, -1))
-		if cell.x < 0 or cell.y < 0:
-			room["map"] = Vector2i(next_x, 0)
-			cell = room["map"]
-		var screens:Vector2i = room.get("screens", Vector2i.ONE)
-		next_x = maxi(next_x, cell.x + screens.x)
+	LevelLibrary.park_map_rooms(world_map_rooms)
 
 # The map opens one screen at a time: the screen the hero stands in right
 # now. Walking to the far corner of a room reveals the rest of it.
@@ -2390,8 +2479,10 @@ func finish_world_death() -> void:
 	if world == null:
 		flow_busy = false
 		return
-	var reloaded:bool = world.load_save()
-	if not reloaded:
+	# A sandbox run never wrote a file: the checkpoint in memory is the room
+	# the designer opened.
+	var reloaded:bool = false if world.no_save else world.load_save()
+	if not reloaded and not world.no_save:
 		var start:Dictionary = level_library.world_start(world.world)
 		if not start.is_empty():
 			world.begin_new(world.world, str(start.room), start.at)

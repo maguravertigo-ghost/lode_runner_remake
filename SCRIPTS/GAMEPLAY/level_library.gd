@@ -467,6 +467,75 @@ func hero_cell_of(data:Dictionary) -> Vector2i:
 				return Vector2i(x, y)
 	return Vector2i(-1, -1)
 
+# Rooms without a map cell (old files, quick tests) go into a single row so
+# the map still has something to draw. Shared by the game and the editor.
+static func park_map_rooms(rooms:Array) -> void:
+	var next_x:int = 0
+	for value:Variant in rooms:
+		if not value is Dictionary:
+			continue
+		var room:Dictionary = value
+		var cell:Vector2i = room.get("map", Vector2i(-1, -1))
+		if cell.x < 0 or cell.y < 0:
+			room["map"] = Vector2i(next_x, 0)
+			cell = room["map"]
+		var screens:Vector2i = room.get("screens", Vector2i.ONE)
+		next_x = maxi(next_x, cell.x + screens.x)
+
+# A fresh room for the world editor: one screen of concrete with a floor and
+# the hero standing on it. Doorways, gold and guards are painted after.
+func new_world_room(world_name:String, room_id:String, map_cell:Vector2i) -> Dictionary:
+	var width:int = WorldState_class.SCREEN_CELLS.x
+	var height:int = WorldState_class.SCREEN_CELLS.y
+	var tiles:Array = []
+	for row_index:int in height:
+		var row:Array = []
+		for column:int in width:
+			var value:int = G.Tile.SOLID if (row_index == height - 1 or column == 0 or column == width - 1) else G.EMPTY_CELL
+			row.append(value)
+		tiles.append(row)
+	tiles[height - 2][3] = G.Tile.HERO
+	return {
+		"version": VERSION,
+		"kind": "room",
+		"world": world_name,
+		"id": room_id,
+		"name": room_id.get_file(),
+		"map": [map_cell.x, map_cell.y],
+		"width": width,
+		"height": height,
+		"rect": [0, 0, width, height],
+		"tiles": tiles,
+		"exits": [],
+		"objects": [],
+	}
+
+# Deletes the editor's copy of a room: the bundled file (if any) comes back.
+func delete_world_room(room_id:String) -> bool:
+	var paths:Array[String] = world_room_paths(room_id)
+	if paths.size() < 2:
+		return false
+	var target:String = paths[1]
+	if not FileAccess.file_exists(target):
+		return false
+	return DirAccess.remove_absolute(ProjectSettings.globalize_path(target)) == OK
+
+# SET START of the world editor: the cache copy of world.json wins over the
+# bundled one, so the author can move the start without touching the bundle.
+func set_world_start(world_name:String, room_id:String, at:Vector2i) -> bool:
+	var folder:String = WORLD_CACHE + "/" + world_name
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
+	var file:FileAccess = FileAccess.open(folder + "/world.json", FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify({
+		"version": 1,
+		"name": world_name.to_upper(),
+		"start": {"room": room_id, "at": [at.x, at.y]},
+	}, "  "))
+	file.close()
+	return true
+
 # How many screens (camera views) the whole world is made of: the world map
 # percentage is the share of them the hero has already stood in.
 func world_total_screens(world_name:String) -> int:

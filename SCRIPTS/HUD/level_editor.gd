@@ -14,6 +14,12 @@
 ## that draws a line, SELECT opens the tile picker (again to close).
 ## NEW STAGE auto-numbers the level; levels are saved to user://levels/
 ## as v3 files that override the bundled map of the same number.
+##
+## WORLD EDITOR (the first row of the TOP window) opens the world map: the
+## rooms of the world as tiles, a cursor over the grid and a per-cell window
+## (EDIT / TEST / SET START, NEW on an empty cell). A world room is edited
+## with the same grid, tiles and picker; Y toggles the brighter screen grid
+## (one screen is 20x11 cells) so a room is authored to the map size.
 class_name LevelEditor_class
 extends Control
 
@@ -21,8 +27,9 @@ signal closed
 signal test_requested(data:Dictionary)
 signal test_resumed
 signal test_exited
+signal world_test_requested(room_id:String)
 
-enum Win { NONE, TOP, STAGE, EDITOR, CONFIRM, SAVED, PICKER, TEST }
+enum Win { NONE, TOP, STAGE, EDITOR, CONFIRM, SAVED, PICKER, TEST, WORLD_MAP, ROOM }
 
 const LETTER:float = 10.0
 const WIDTH_RATIO:float = 0.8
@@ -33,6 +40,7 @@ const PANEL_COLOR:Color = Color(0.32, 0.32, 0.32)
 const BORDER_COLOR:Color = Color.WHITE
 const HINT_COLOR:Color = Color(0.8, 0.8, 0.8)
 const GRID_COLOR:Color = Color(0.28, 0.28, 0.28, 0.5)
+const SCREEN_GRID_COLOR:Color = Color(0.55, 0.7, 1.0, 0.65)
 const OPEN_LOCK_SECONDS:float = 0.2
 const CURSOR_BLINK_MSEC:int = 800
 const REPEAT_DELAY:float = 0.3
@@ -69,6 +77,15 @@ var tile_index:int = 0
 var brush_on:bool = false
 var last_painted:Vector2i = Vector2i(-1, -1)
 
+# ---- WORLD EDITOR ----
+var editing_world:bool = false
+var world_name:String = ""
+var world_room_id:String = ""
+var world_map_rooms:Array = []
+var map_cursor:Vector2i = Vector2i.ZERO
+var map_view:WorldMapView_class
+var screen_grid_on:bool = true
+
 var row_labels:Array[PixelFont] = []
 var hint_label:PixelFont
 var level_library:LevelLibrary
@@ -90,6 +107,16 @@ func _ready() -> void:
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(label)
 		row_labels.append(label)
+	map_view = WorldMapView_class.new()
+	map_view.name = "WorldMapView"
+	map_view.auto_zoom = true
+	map_view.reveal_all = true
+	map_view.show_cursor = true
+	map_view.view_area = Rect2(0.0, 0.0, 320.0, 150.0)
+	add_child(map_view)
+	map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_view.hide()
+
 	hint_label = PixelFont.new()
 	hint_label.char_size = Vector2(LETTER, LETTER)
 	hint_label.spacing = 0
@@ -107,17 +134,47 @@ func open() -> void:
 	stage_exists = false
 	choose_mode = false
 	tile_index = 0
+	editing_world = false
+	screen_grid_on = true
+	if is_instance_valid(map_view):
+		map_view.hide()
 	_show_window(Win.TOP)
 	render_room()
 	_show_room_top_left()
 	show()
 	input_lock = OPEN_LOCK_SECONDS
 
+# The game calls this when a sandbox run leaves back to the editor: the
+# page opens straight on the room that was being played.
+func open_world_room(room_id:String) -> void:
+	editing_world = true
+	screen_grid_on = true
+	world_name = WorldState_class.DEFAULT_WORLD
+	world_room_id = room_id
+	tile_index = 0
+	_refresh_world_rooms()
+	map_cursor = _map_cell_of(room_id)
+	if map_cursor.x < 0:
+		map_cursor = _start_room_map_cell()
+	_clamp_map_cursor()
+	map_view.refresh(world_map_rooms, null, true)
+	map_view.set_cursor(map_cursor)
+	_enter_world_room(room_id)
+	show()
+	input_lock = OPEN_LOCK_SECONDS
+
 # ------------------------------------------------------------------ room
 
 func render_room() -> void:
-	G.GAME.install_level_data(data)
-	G.GAME.configure_room()
+	# Classic stages carry a hidden headroom row and a concrete frame; a
+	# world room is exactly its rectangle and the whole rect plays.
+	G.GAME.visible_top_row = 0 if editing_world else 1
+	if editing_world:
+		G.GAME.install_world_room_data(data)
+		G.GAME.configure_world_room()
+	else:
+		G.GAME.install_level_data(data)
+		G.GAME.configure_room()
 	G.CAM.configure_room_bounds()
 	G.GAME.Stage_TILES.show()
 	G.GAME.level_objects.hide()
@@ -126,9 +183,15 @@ func render_room() -> void:
 func _show_room_top_left() -> void:
 	G.CAM.position = Vector2(G.CAM.L_bound, G.CAM.T_bound)
 
+# A classic stage is installed one cell right and down (the frame around
+# it); a world room starts at its own origin.
+func _cell_offset() -> float:
+	return 0.0 if editing_world else 1.0
+
 func update_editor_camera() -> void:
 	var cam = G.CAM
-	var target:Vector2 = Vector2((cursor.x + 1) * G.Box_W + G.Box_W / 2.0, (cursor.y + 1) * G.Box_W + G.Box_W / 2.0)
+	var cell_offset:float = _cell_offset()
+	var target:Vector2 = Vector2((cursor.x + cell_offset) * G.Box_W + G.Box_W / 2.0, (cursor.y + cell_offset) * G.Box_W + G.Box_W / 2.0)
 	var offset_x:float = cam.position.x + target.x - cam.hW
 	var offset_y:float = cam.position.y + target.y - cam.hH
 	var new_x:float = cam.position.x
@@ -151,21 +214,40 @@ func _show_window(which:int) -> void:
 	selection = 0
 	rows.clear()
 	selectable.clear()
+	if is_instance_valid(map_view):
+		map_view.hide()
 	match which:
+		Win.WORLD_MAP:
+			# The map paints itself; no panel and no rows here.
+			rows = []
+			selectable = []
+			map_view.show()
+		Win.ROOM:
+			var room_id:String = _room_at(map_cursor)
+			if room_id == "":
+				rows = ["EMPTY CELL", "NEW ROOM", "", "", "BACK"]
+				selectable = [1, 4]
+			else:
+				rows = [WorldState_class.short_room(room_id), "EDIT ROOM", "TEST ROOM", "SET START", "BACK"]
+				selectable = [1, 2, 3, 4]
 		Win.TOP:
-			rows = ["NEW STAGE", "CHOOSE STAGE", "", "BACK"]
-			selectable = [0, 1, 3]
+			editing_world = false
+			rows = ["WORLD EDITOR", "NEW STAGE", "CHOOSE STAGE", "", "BACK"]
+			selectable = [0, 1, 2, 4]
 		Win.STAGE:
 			rows = ["STAGE %d" % stage_number, "EDIT STAGE", "TEST STAGE", "", "BACK"]
 			selectable = [0, 1, 2, 4]
 		Win.EDITOR:
-			rows = ["STAGE %d EDITOR" % stage_number, "SAVE STAGE", "DISCARD CHANGES", "", "BACK"]
+			if editing_world:
+				rows = [WorldState_class.short_room(world_room_id), "SAVE ROOM", "DISCARD CHANGES", "", "BACK"]
+			else:
+				rows = ["STAGE %d EDITOR" % stage_number, "SAVE STAGE", "DISCARD CHANGES", "", "BACK"]
 			selectable = [1, 2, 4]
 		Win.CONFIRM:
 			rows = ["CONFIRM SAVING" if confirm_saving else "CONFIRM DISCARD", "", "YES", "NO"]
 			selectable = [2, 3]
 		Win.SAVED:
-			rows = ["STAGE SAVED", "", "BACK"]
+			rows = [("ROOM SAVED" if editing_world else "STAGE SAVED"), "", "BACK"]
 			selectable = [2]
 		Win.TEST:
 			rows = ["CONTINUE", "", "BACK"]
@@ -186,6 +268,17 @@ func _refresh() -> void:
 			hint_label.set_text("stage %d exists\nsaving will rewrite data" % stage_number, HINT_COLOR)
 		else:
 			hint_label.set_text("stage will\nremains unchanged", HINT_COLOR)
+	elif win == Win.WORLD_MAP:
+		hint_label.set_text("ARROWS MOVE   START OPEN   ESC BACK", HINT_COLOR)
+	elif win == Win.ROOM:
+		var room_here:String = _room_at(map_cursor)
+		if room_here == "":
+			hint_label.set_text("cell %d,%d - empty" % [map_cursor.x, map_cursor.y], HINT_COLOR)
+		else:
+			var map_cell:Vector2i = _map_cell_of(room_here)
+			hint_label.set_text("%s\nmap %d,%d" % [room_here, map_cell.x, map_cell.y], HINT_COLOR)
+	elif editing_world:
+		hint_label.set_text("Y SCREEN GRID   SELECT TILE", HINT_COLOR)
 	else:
 		hint_label.set_text("", HINT_COLOR)
 	queue_redraw()
@@ -206,6 +299,9 @@ func _process(delta:float) -> void:
 		return
 	if win == Win.TEST:
 		_process_test()
+		return
+	if win == Win.WORLD_MAP:
+		_process_world_map()
 		return
 	_process_menu(delta)
 
@@ -255,10 +351,16 @@ func _process_menu(delta:float) -> void:
 func _accept() -> void:
 	var row:int = selectable[selection]
 	match win:
+		Win.WORLD_MAP:
+			_show_window(Win.ROOM)
+		Win.ROOM:
+			_accept_room_row(row)
 		Win.TOP:
 			if row == 0:
-				_enter_stage(level_library.next_free_number(), true)
+				_enter_world_editor()
 			elif row == 1:
+				_enter_stage(level_library.next_free_number(), true)
+			elif row == 2:
 				choose_mode = true
 				var start_number:int = stage_number
 				if is_instance_valid(G.Player) and G.GAME.LEVEL > 0:
@@ -266,7 +368,7 @@ func _accept() -> void:
 				elif not level_library.level_numbers.is_empty():
 					start_number = level_library.level_numbers[0]
 				_enter_stage(start_number, false)
-			elif row == 3:
+			elif row == 4:
 				closed.emit()
 		Win.STAGE:
 			if row == 1:
@@ -292,9 +394,12 @@ func _accept() -> void:
 				confirm_saving = false
 				_show_window(Win.CONFIRM)
 			elif row == 4:
-				win = Win.NONE
-				_refresh()
-				queue_redraw()
+				if editing_world:
+					_show_window(Win.ROOM)
+				else:
+					win = Win.NONE
+					_refresh()
+					queue_redraw()
 		Win.CONFIRM:
 			if row == 2:
 				if confirm_saving:
@@ -305,7 +410,10 @@ func _accept() -> void:
 				_show_window(Win.EDITOR)
 		Win.SAVED:
 			if row == 2:
-				_show_window(Win.STAGE)
+				if editing_world:
+					_show_window(Win.EDITOR)
+				else:
+					_show_window(Win.STAGE)
 		Win.TEST:
 			pass
 	input_lock = OPEN_LOCK_SECONDS * 0.5
@@ -345,12 +453,20 @@ func _change_number(step:int) -> void:
 	_show_window(Win.STAGE)
 
 func _do_save() -> void:
+	if editing_world:
+		if level_library.save_world_room(world_room_id, data):
+			_refresh_world_rooms()
+		_show_window(Win.SAVED)
+		return
 	level_library.save_level(stage_number, data)
 	level_library.refresh()
 	stage_exists = true
 	_show_window(Win.SAVED)
 
 func _do_discard() -> void:
+	if editing_world:
+		_enter_world_room(world_room_id)
+		return
 	if stage_exists:
 		data = level_library.load_level_any(stage_number)
 		render_room()
@@ -364,7 +480,193 @@ func _do_discard() -> void:
 
 # ------------------------------------------------------------- edit mode
 
+# =============================================================
+#  WORLD EDITOR
+# =============================================================
+
+# TOP -> WORLD EDITOR: the page turns into the map of the world. The cursor
+# starts on the room the world starts in.
+func _enter_world_editor() -> void:
+	editing_world = true
+	world_name = WorldState_class.DEFAULT_WORLD
+	world_room_id = ""
+	map_view.auto_zoom = true
+	_refresh_world_rooms()
+	map_cursor = _start_room_map_cell()
+	_clamp_map_cursor()
+	map_view.refresh(world_map_rooms, null, true)
+	map_view.set_cursor(map_cursor)
+	_show_window(Win.WORLD_MAP)
+
+# Re-read every room of the world from the disk, keeping the bundled rooms.
+func _refresh_world_rooms() -> void:
+	world_map_rooms = level_library.world_map_rooms(world_name)
+	LevelLibrary.park_map_rooms(world_map_rooms)
+
+func _map_cell_of(room_id:String) -> Vector2i:
+	for value:Variant in world_map_rooms:
+		if not value is Dictionary:
+			continue
+		var room:Dictionary = value
+		if str(room.get("id", "")) == room_id:
+			return room.get("map", Vector2i.ZERO)
+	return Vector2i(-1, -1)
+
+func _start_room_map_cell() -> Vector2i:
+	var start:Dictionary = level_library.world_start(world_name)
+	var start_room:String = str(start.get("room", ""))
+	var cell:Vector2i = _map_cell_of(start_room)
+	if cell.x >= 0:
+		return cell
+	if world_map_rooms.is_empty():
+		return Vector2i.ZERO
+	return (world_map_rooms[0] as Dictionary).get("map", Vector2i.ZERO)
+
+# Which room owns this map cell (a room may take several screens).
+func _room_at(cell:Vector2i) -> String:
+	for value:Variant in world_map_rooms:
+		if not value is Dictionary:
+			continue
+		var room:Dictionary = value
+		var origin:Vector2i = room.get("map", Vector2i.ZERO)
+		var screens:Vector2i = room.get("screens", Vector2i.ONE)
+		if Rect2i(origin, screens).has_point(cell):
+			return str(room.get("id", ""))
+	return ""
+
+func _has_room(room_id:String) -> bool:
+	return _map_cell_of(room_id).x >= 0
+
+func _next_room_id() -> String:
+	var index:int = 1
+	while index < 1000:
+		var candidate:String = "%s/room_%02d" % [world_name, index]
+		if not _has_room(candidate):
+			return candidate
+		index += 1
+	return ""
+
+func _clamp_map_cursor() -> void:
+	var min_cell:Vector2i = Vector2i(4096, 4096)
+	var max_cell:Vector2i = Vector2i(-4096, -4096)
+	for value:Variant in world_map_rooms:
+		if not value is Dictionary:
+			continue
+		var room:Dictionary = value
+		var origin:Vector2i = room.get("map", Vector2i.ZERO)
+		var screens:Vector2i = room.get("screens", Vector2i.ONE)
+		min_cell = Vector2i(mini(min_cell.x, origin.x), mini(min_cell.y, origin.y))
+		max_cell = Vector2i(maxi(max_cell.x, origin.x + screens.x - 1), maxi(max_cell.y, origin.y + screens.y - 1))
+	if max_cell.x < min_cell.x:
+		return
+	map_cursor = Vector2i(clampi(map_cursor.x, min_cell.x, max_cell.x), clampi(map_cursor.y, min_cell.y, max_cell.y))
+
+func _process_world_map() -> void:
+	if _accept_pressed():
+		_show_window(Win.ROOM)
+		input_lock = OPEN_LOCK_SECONDS
+		return
+	if Input.is_action_just_pressed("ui_cancel"):
+		editing_world = false
+		_show_window(Win.TOP)
+		return
+	var step:Vector2i = Vector2i.ZERO
+	if _pressed("left"):
+		step.x = -1
+	elif _pressed("right"):
+		step.x = 1
+	elif _pressed("up"):
+		step.y = -1
+	elif _pressed("down"):
+		step.y = 1
+	if step == Vector2i.ZERO:
+		return
+	map_cursor += step
+	_clamp_map_cursor()
+	map_view.set_cursor(map_cursor)
+
+func _accept_room_row(row:int) -> void:
+	var room_id:String = _room_at(map_cursor)
+	match row:
+		1:
+			if room_id == "":
+				_create_room_here()
+			else:
+				_enter_world_room(room_id)
+		2:
+			if room_id != "":
+				world_test_requested.emit(room_id)
+		3:
+			if room_id != "":
+				var room_data:Dictionary = level_library.load_world_room(room_id)
+				var at:Vector2i = level_library.hero_cell_of(room_data)
+				if level_library.set_world_start(world_name, room_id, at):
+					_refresh_world_rooms()
+				_show_window(Win.ROOM)
+		4:
+			map_view.show()
+			_show_window(Win.WORLD_MAP)
+
+# An empty cell becomes a fresh one-screen room, saved right away so the map
+# and the room list agree, then opened in the tile editor.
+func _create_room_here() -> void:
+	var room_id:String = _next_room_id()
+	if room_id == "":
+		return
+	var fresh:Dictionary = level_library.new_world_room(world_name, room_id, map_cursor)
+	if not level_library.save_world_room(room_id, fresh):
+		push_error("World editor: could not write " + room_id)
+		return
+	_refresh_world_rooms()
+	_enter_world_room(room_id)
+
+func _enter_world_room(room_id:String) -> void:
+	var loaded:Dictionary = level_library.load_world_room(room_id)
+	if loaded.is_empty():
+		push_error("World editor: no room " + room_id)
+		_show_window(Win.ROOM)
+		return
+	editing_world = true
+	world_room_id = room_id
+	data = loaded
+	cursor = Vector2i.ZERO
+	render_room()
+	_show_room_top_left()
+	_show_window(Win.EDITOR)
+
+# =============================================================
+#  SCREEN GRID
+# =============================================================
+
+# A world room is cut into camera screens of SCREEN_CELLS. The lines show
+# where a screen ends, so a room is drawn to the map cell it takes.
+func _draw_screen_grid() -> void:
+	var cam = G.CAM
+	var cell:float = G.Box_W
+	var screen_cells:Vector2i = WorldState_class.SCREEN_CELLS
+	var cell_offset:float = _cell_offset()
+	var last_column:int = screen_cells.x * 4
+	for column:int in range(0, last_column + 1):
+		if column % screen_cells.x != 0:
+			continue
+		var x:float = (column + cell_offset) * cell + cam.position.x
+		if x < 0.0 or x > size.x:
+			continue
+		draw_rect(Rect2(x, 0.0, 1.0, size.y), SCREEN_GRID_COLOR, true)
+	var last_row:int = screen_cells.y * 3
+	for row:int in range(0, last_row + 1):
+		if row % screen_cells.y != 0:
+			continue
+		var y:float = (row + cell_offset) * cell + cam.position.y
+		if y < 0.0 or y > size.y:
+			continue
+		draw_rect(Rect2(0.0, y, size.x, 1.0), SCREEN_GRID_COLOR, true)
+
 func _process_edit(delta:float) -> void:
+	if Input.is_action_just_pressed("editor_grid"):
+		screen_grid_on = not screen_grid_on
+		queue_redraw()
+		return
 	if Input.is_action_just_pressed("pause_game"):
 		_show_window(Win.EDITOR)
 		input_lock = OPEN_LOCK_SECONDS
@@ -457,6 +759,10 @@ func open_test_window() -> void:
 # ------------------------------------------------------------------ draw
 
 func _draw() -> void:
+	if win == Win.WORLD_MAP:
+		hint_label.position = Vector2(LETTER, size.y - 2.0 * LETTER - 2.0)
+		hint_label.size = Vector2(maxf(size.x - 2.0 * LETTER, 1.0), 2.0 * LETTER)
+		return
 	if win == Win.NONE:
 		_draw_grid()
 		_draw_cursor()
@@ -503,12 +809,15 @@ func _draw_grid() -> void:
 		if y < 0.0 or y > size.y:
 			continue
 		draw_rect(Rect2(0.0, y, size.x, 1.0), GRID_COLOR, true)
+	if editing_world and screen_grid_on:
+		_draw_screen_grid()
 
 func _draw_cursor() -> void:
 	if Time.get_ticks_msec() % CURSOR_BLINK_MSEC >= CURSOR_BLINK_MSEC * 5 / 8:
 		return
 	var cam = G.CAM
-	var top_left:Vector2 = Vector2((cursor.x + 1) * G.Box_W, (cursor.y + 1) * G.Box_W) + Vector2(cam.position)
+	var cell_offset:float = _cell_offset()
+	var top_left:Vector2 = Vector2((cursor.x + cell_offset) * G.Box_W, (cursor.y + cell_offset) * G.Box_W) + Vector2(cam.position)
 	var rect:Rect2 = Rect2(top_left, Vector2(G.Box_W, G.Box_W))
 	_draw_outline(rect, 2.0, Color.WHITE)
 

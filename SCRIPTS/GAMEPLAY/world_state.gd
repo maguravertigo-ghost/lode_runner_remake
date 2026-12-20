@@ -38,6 +38,8 @@ var visited:Dictionary = {}
 # actually stood in are revealed on the map.
 const SCREEN_CELLS:Vector2i = Vector2i(20, 11)
 var discovered:Dictionary = {} # room id -> {"<cx>:<cy>": true}
+# A sandbox run (the editor testing a room) keeps everything in memory.
+var no_save:bool = false
 var total_screens:int = 0
 
 static func save_path_for(world_name:String) -> String:
@@ -181,6 +183,9 @@ func map_percent() -> int:
 # ---------------- save file ----------------
 
 func write_save() -> bool:
+	if no_save:
+		# Editor sandbox: the run must not touch the real progress.
+		return false
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SAVE_DIR + "/" + world))
 	var data:Dictionary = {
 		"version": SAVE_VERSION,
