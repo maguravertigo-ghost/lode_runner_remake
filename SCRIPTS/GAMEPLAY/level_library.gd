@@ -327,3 +327,159 @@ func valid_shape(data:Variant) -> bool:
 			if tile != G.EMPTY_CELL and tile not in [G.Tile.PIT, G.Tile.TUBE, G.Tile.LADDER, G.Tile.BRICKS, G.Tile.SOLID, G.Tile.HERO, G.Tile.BOT, G.Tile.GOLD, G.Tile.WIN_LADDER]:
 				return false
 	return true
+
+# ---- LODE RUNNER WORLD (metroidvania mode) ----
+#
+# World rooms live in LEVELS/WORLD/<world>/<file>.lvl and carry extra
+# metadata (rect, exits, objects, map cell) on top of the usual tiles. The
+# editor writes its work in progress to user://worlds/<world>/, which
+# overrides the bundled room of the same id - exactly like the stage cache
+# overrides a bundled stage.
+
+const WORLD_DIR:String = "res://LEVELS/WORLD"
+const WORLD_CACHE:String = "user://worlds"
+
+func world_names() -> Array[String]:
+	var names:Array[String] = []
+	for directory:String in [WORLD_DIR, WORLD_CACHE]:
+		var folder:DirAccess = DirAccess.open(directory)
+		if folder == null:
+			continue
+		folder.list_dir_begin()
+		var entry:String = folder.get_next()
+		while entry != "":
+			if folder.current_is_dir() and not entry.begins_with(".") and not names.has(entry):
+				names.append(entry)
+			entry = folder.get_next()
+		folder.list_dir_end()
+	names.sort()
+	return names
+
+# Room ids are "<world>/<file>" - the file name without the extension.
+func world_room_ids(world_name:String) -> Array[String]:
+	var ids:Array[String] = []
+	for directory:String in [WORLD_DIR, WORLD_CACHE]:
+		var path:String = directory + "/" + world_name
+		var folder:DirAccess = DirAccess.open(path)
+		if folder == null:
+			continue
+		folder.list_dir_begin()
+		var entry:String = folder.get_next()
+		while entry != "":
+			if not folder.current_is_dir() and entry.ends_with(".lvl"):
+				var room_id:String = world_name + "/" + entry.get_basename()
+				if not ids.has(room_id):
+					ids.append(room_id)
+			entry = folder.get_next()
+		folder.list_dir_end()
+	ids.sort()
+	return ids
+
+func world_room_paths(room_id:String) -> Array[String]:
+	var parts:PackedStringArray = room_id.split("/")
+	if parts.size() != 2:
+		return []
+	var world_name:String = parts[0]
+	var file_name:String = parts[1]
+	return [WORLD_DIR + "/" + world_name + "/" + file_name + ".lvl",
+		WORLD_CACHE + "/" + world_name + "/" + file_name + ".lvl"]
+
+# The bundled room first, the editor's work in progress last: the cache
+# wins, exactly like an editor save wins over a bundled stage.
+func load_world_room(room_id:String) -> Dictionary:
+	var picked:Dictionary = {}
+	for path:String in world_room_paths(room_id):
+		if not FileAccess.file_exists(path):
+			continue
+		var file:FileAccess = FileAccess.open(path, FileAccess.READ)
+		if file == null:
+			continue
+		var data:Variant = JSON.parse_string(file.get_as_text())
+		file.close()
+		if valid_shape(data):
+			picked = data
+	return picked
+
+func save_world_room(room_id:String, data:Dictionary) -> bool:
+	var paths:Array[String] = world_room_paths(room_id)
+	if paths.is_empty():
+		return false
+	var target:String = paths[1]
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(target.get_base_dir()))
+	var file:FileAccess = FileAccess.open(target, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(data, "  "))
+	file.close()
+	cache[target] = data
+	return true
+
+func world_meta_path(world_name:String) -> String:
+	return WORLD_DIR + "/" + world_name + "/world.json"
+
+func load_world_meta(world_name:String) -> Dictionary:
+	var meta:Dictionary = {}
+	for path:String in [world_meta_path(world_name), WORLD_CACHE + "/" + world_name + "/world.json"]:
+		if not FileAccess.file_exists(path):
+			continue
+		var file:FileAccess = FileAccess.open(path, FileAccess.READ)
+		if file == null:
+			continue
+		var data:Variant = JSON.parse_string(file.get_as_text())
+		file.close()
+		if data is Dictionary:
+			meta = data
+	return meta
+
+# The room the hero starts in and the cell inside it. world.json decides;
+# without it the first room of the world and its HERO marker are used.
+func world_start(world_name:String) -> Dictionary:
+	var meta:Dictionary = load_world_meta(world_name)
+	var room:String = ""
+	var at:Vector2i = Vector2i(-1, -1)
+	var start:Variant = meta.get("start", null)
+	if start is Dictionary:
+		room = str((start as Dictionary).get("room", ""))
+		var raw:Variant = (start as Dictionary).get("at", null)
+		if raw is Array and (raw as Array).size() >= 2:
+			at = Vector2i(int(raw[0]), int(raw[1]))
+	if room == "" or load_world_room(room).is_empty():
+		var ids:Array[String] = world_room_ids(world_name)
+		if ids.is_empty():
+			return {}
+		room = ids[0]
+	if at.x < 0 or at.y < 0:
+		at = hero_cell_of(load_world_room(room))
+	return {"room": room, "at": at}
+
+func hero_cell_of(data:Dictionary) -> Vector2i:
+	if data.is_empty():
+		return Vector2i(-1, -1)
+	var rows:Variant = data.get("tiles", [])
+	if not rows is Array:
+		return Vector2i(-1, -1)
+	for y:int in (rows as Array).size():
+		var row:Variant = (rows as Array)[y]
+		if not row is Array:
+			continue
+		for x:int in (row as Array).size():
+			if int((row as Array)[x]) == G.Tile.HERO:
+				return Vector2i(x, y)
+	return Vector2i(-1, -1)
+
+# Everything the hero still has to find: the gold count of a whole world is
+# fixed by the room files, so the HUD can show "GOLD 12/187" from the start.
+func world_total_gold(world_name:String) -> int:
+	var total:int = 0
+	for room_id:String in world_room_ids(world_name):
+		var data:Dictionary = load_world_room(room_id)
+		var rows:Variant = data.get("tiles", [])
+		if not rows is Array:
+			continue
+		for row:Variant in (rows as Array):
+			if not row is Array:
+				continue
+			for value:Variant in (row as Array):
+				if int(value) == G.Tile.GOLD:
+					total += 1
+	return total

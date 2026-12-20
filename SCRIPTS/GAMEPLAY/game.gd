@@ -18,6 +18,30 @@ signal level_exit_reached(level:int)
 
 # Level and intermission share the same scene; no scene-tree reload.
 var gameplay_active:bool = true
+
+# ---- LODE RUNNER WORLD (metroidvania mode) ----
+# A separate mode on top of the same room engine: rooms connected by
+# doorways, gold that never comes back and a save file. Classic stages
+# never look at any of this.
+const WORLD_ENTRY_GRACE:float = 1.2
+const WORLD_TRANSITION_LOCK:float = 0.4
+var world_mode:bool = false
+var world:WorldState_class = null
+var world_menu:WorldMenu_class = null
+var world_hud:WorldHud_class = null
+var room_id:String = ""
+var room_data:Dictionary = {}
+var room_exits:Array = []
+var room_objects:Array = []
+var room_rect:Rect2i = Rect2i()
+var world_markers:Array[Node2D] = []
+var room_crystals:Array[Dictionary] = []
+var room_sockets:Array[Dictionary] = []
+var save_cell:Vector2i = Vector2i(-1, -1)
+var save_lock:bool = false
+var entry_grace:float = 0.0
+var transition_lock:float = 0.0
+var room_busy:bool = false
 var level_objects:Node2D
 var sparkles:GoldSparkles
 var level_library:LevelLibrary = LevelLibrary.new()
@@ -205,6 +229,7 @@ func _ready() -> void:
 	menu.start_requested.connect(start_game_from_menu)
 	menu.options_requested.connect(on_menu_options)
 	menu.editor_requested.connect(open_editor)
+	menu.world_requested.connect(open_world_menu)
 	menu_active = true
 	set_game_layers_visible(false)
 	music = Music_class.new()
@@ -232,14 +257,33 @@ func _ready() -> void:
 	help_window.name = "HelpWindow"
 	Game_Window.add_child(help_window)
 	help_window.back_requested.connect(on_help_back)
+	# World mode overlays: hidden until LODE RUNNER WORLD is chosen.
+	world_menu = WorldMenu_class.new()
+	world_menu.name = "WorldMenu"
+	Game_Window.add_child(world_menu)
+	world_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	world_menu.continue_requested.connect(on_world_continue)
+	world_menu.new_game_requested.connect(on_world_new_game)
+	world_menu.back_requested.connect(on_world_menu_back)
+	world_hud = WorldHud_class.new()
+	world_hud.name = "WorldHud"
+	Game_Window.add_child(world_hud)
+	world_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	world_hud.save_confirmed.connect(on_world_save_confirmed)
+	world_hud.save_cancelled.connect(on_world_save_cancelled)
+	world_hud.hide()
 	music.play_menu()
 
 func _process(delta: float) -> void:
 	if pause_input_lock > 0.0:
 		pause_input_lock -= delta
+	if world_mode and gameplay_active:
+		update_world_timers(delta)
 	if not gameplay_active:
 		return
 	if check_hero_bot_collision():
+		return
+	if world_mode and update_world_room_state():
 		return
 	update_bonus_item()
 	update_exit_ladder(delta)
@@ -286,6 +330,10 @@ func hero_hits_bot(hero:Hero_class, bot:Bot_class) -> bool:
 func check_hero_bot_collision() -> bool:
 	if not gameplay_active or flow_busy or level_completed or not is_instance_valid(Player_link):
 		return false
+	# Walking into a fresh room must not be a death sentence: the guards
+	# are still asleep for a moment after the doorway.
+	if world_mode and entry_grace > 0.0:
+		return false
 	for bot:Bot_class in BOTS_ARR:
 		if hero_hits_bot(Player_link, bot):
 			begin_hero_death()
@@ -299,8 +347,9 @@ func begin_hero_death() -> void:
 	gameplay_active = false
 	music.stop_observe()
 	music.play_jingle(Music_class.Track.LOST_LIFE)
-	# A test run is training - the life is not spent.
-	if not editor_test_mode:
+	# A test run is training - the life is not spent. The world mode has no
+	# lives at all: a death rolls back to the last save room.
+	if not editor_test_mode and not world_mode:
 		LIVES = maxi(LIVES - 1, 0)
 		update_hud(LIVES, Player_link.GOLD_collected, GOLD_TOTAL, BOT_TOTAL)
 	Player_link.begin_death()
@@ -579,6 +628,10 @@ func on_pause_exit() -> void:
 	if is_instance_valid(options_menu):
 		options_menu.hide()
 	gameplay_active = false
+	if world_mode:
+		await leave_world_to_menu()
+		pause_leaving = false
+		return
 	# Leaving early still counts the run: the same bonus a level clear
 	# would award, so a beaten record shows up in the menu at once.
 	if is_instance_valid(Player_link):
@@ -986,10 +1039,11 @@ func create_Object(param_Index_vec:Vector2i) -> Object_class:
 	
 	return Object_link
 
-func GOLD_create(param_Index_vec:Vector2i) -> void:
+func GOLD_create(param_Index_vec:Vector2i, param_home:Vector2i = Vector2i(-1, -1)) -> void:
 	# Unlike level markers, dropped gold must not erase a ladder, tube or
 	# other terrain from the TileMap beneath it.
 	var gold_object:Object_class = G.Object_SRC.instantiate()
+	gold_object.gold_home = param_Index_vec if param_home == Vector2i(-1, -1) else param_home
 	gold_object.position = get_position_from_GRID_indexes(param_Index_vec)
 	gameplay_container().add_child(gold_object)
 	gold_object.Body.play("gold")
@@ -1037,12 +1091,23 @@ func GOLD_get(param_Character:Character_class, param_Index_vec:Vector2i) -> void
 		var hero:Hero_class = param_Character as Hero_class
 		hero.GOLD_collected += 1
 		G.GAME.music.play_sfx("get_gold")
+		if world_mode and is_instance_valid(world):
+			# The pile is gone from the world for good - its home cell is
+			# what the save file remembers.
+			var home_cell:Vector2i = gold_object.gold_home
+			if home_cell == Vector2i(-1, -1):
+				home_cell = param_Index_vec
+			world.collect(room_id, home_cell)
+			world.at = Vector2i(Player_link.xi, Player_link.yi)
+			update_world_hud()
+			return
 		if hero.GOLD_collected == GOLD_TOTAL:
 			Operate_with_WIN_LADDER()
 		update_hud(LIVES, hero.GOLD_collected, GOLD_TOTAL, BOT_TOTAL)
 	else:
 		var bot_pickup:Bot_class = param_Character as Bot_class
 		bot_pickup.gold_pocket = 1
+		bot_pickup.gold_home_cell = gold_object.gold_home
 		# The original seeds GUARD_GOLD_TIMER = 0xFF - (tick phase mod 29):
 		# 1..29 cell transitions of carrying before the first drop attempt.
 		bot_pickup.gold_carry_steps = randi_range(1, 29)
@@ -1723,6 +1788,9 @@ func finish_hero_death() -> void:
 	if editor_test_mode and is_instance_valid(level_editor):
 		editor_end_test()
 		return
+	if world_mode:
+		await finish_world_death()
+		return
 	await fade_to(1.0)
 	pixel_font.hide()
 	Stage_TILES.hide()
@@ -1771,3 +1839,465 @@ func finish_hero_death() -> void:
 	await fade_to(0.0)
 	flow_busy = false
 	start_camera_intro()
+
+# =====================================================================
+# LODE RUNNER WORLD (metroidvania mode)
+# =====================================================================
+# The same rooms, the same characters and the same AI, wired differently:
+# rooms are a graph, the hero walks from doorway to doorway, gold never
+# comes back once collected and only the save rooms write the world file.
+
+func open_world_menu() -> void:
+	if flow_busy or world_mode:
+		return
+	flow_busy = true
+	menu_active = false
+	if is_instance_valid(menu):
+		menu.hide()
+	await fade_to(1.0)
+	set_game_layers_visible(false)
+	world_menu.open()
+	await fade_to(0.0)
+	flow_busy = false
+
+func on_world_menu_back() -> void:
+	if flow_busy:
+		return
+	flow_busy = true
+	world_menu.hide()
+	await fade_to(1.0)
+	if is_instance_valid(menu):
+		menu.refresh_hiscore()
+		menu.show()
+	menu_active = true
+	music.play_menu()
+	await fade_to(0.0)
+	flow_busy = false
+
+func on_world_continue() -> void:
+	start_world(true)
+
+func on_world_new_game() -> void:
+	start_world(false)
+
+func start_world(load_save:bool) -> void:
+	if flow_busy or world_mode:
+		return
+	flow_busy = true
+	if is_instance_valid(world_menu):
+		world_menu.hide()
+	await fade_to(1.0)
+	music.fade_out_menu()
+	var world_name:String = WorldState_class.DEFAULT_WORLD
+	var start:Dictionary = level_library.world_start(world_name)
+	if start.is_empty():
+		push_error("World mode: no rooms in " + world_name)
+		await fade_to(1.0)
+		if is_instance_valid(menu):
+			menu.show()
+		menu_active = true
+		music.play_menu()
+		await fade_to(0.0)
+		flow_busy = false
+		return
+	world = WorldState_class.new()
+	world.total_gold = level_library.world_total_gold(world_name)
+	var loaded:bool = load_save and world.load_save()
+	if not loaded:
+		world.begin_new(world_name, str(start.room), start.at)
+	world_mode = true
+	menu_active = false
+	world_hud.setup(world)
+	world_hud.show()
+	pixel_font.hide()
+	set_game_layers_visible(true)
+	await enter_room(world.room, world.at, 1, true)
+	await fade_to(0.0)
+	music.play_observe()
+	flow_busy = false
+
+# Leaving through the pause menu EXIT: back to the main menu, classic
+# layers restored, the world state dropped (the file keeps the progress).
+func leave_world_to_menu() -> void:
+	await fade_to(1.0)
+	world_mode = false
+	room_busy = false
+	entry_grace = 0.0
+	transition_lock = 0.0
+	save_lock = false
+	world = null
+	room_id = ""
+	room_data = {}
+	room_exits.clear()
+	room_objects.clear()
+	room_crystals.clear()
+	room_sockets.clear()
+	clear_world_markers()
+	# Classic stages live behind a hidden headroom row again.
+	visible_top_row = 1
+	if is_instance_valid(world_hud):
+		world_hud.hide()
+	if is_instance_valid(sparkles):
+		sparkles.clear_sparks()
+	music.stop_observe()
+	set_game_layers_visible(false)
+	if is_instance_valid(menu):
+		menu.refresh_hiscore()
+		menu.show()
+	menu_active = true
+	music.play_menu()
+	await fade_to(0.0)
+
+# ---------------- rooms ----------------
+
+# Walk through a doorway: rebuild the target room, put the hero on the
+# entry cell and let the guards sleep for a moment.
+func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false) -> void:
+	if world == null or room_busy:
+		return
+	room_busy = true
+	gameplay_active = false
+	save_lock = false
+	transition_lock = WORLD_TRANSITION_LOCK
+	if not instant:
+		await fade_to(1.0)
+	room_id = id
+	world.room = id
+	world.at = at
+	world.visited[id] = true
+	room_data = level_library.load_world_room(id)
+	if room_data.is_empty():
+		push_error("World room not found: " + id)
+		room_busy = false
+		gameplay_active = true
+		return
+	room_exits = room_data.get("exits", [])
+	room_objects = room_data.get("objects", [])
+	rebuild_world_room(at, facing)
+	set_game_layers_visible(true)
+	Stage_TILES.show()
+	level_objects.show()
+	pixel_font.hide()
+	update_world_hud()
+	if not instant:
+		await fade_to(0.0)
+	gameplay_active = true
+	room_busy = false
+
+func configure_world_room() -> bool:
+	room_origin = room_rect.position
+	room_size = room_rect.size
+	if room_size.x < 3 or room_size.y < 3:
+		return false
+	G.Columns = room_size.x
+	G.Rows = room_size.y
+	# The world rooms have no hidden headroom: the whole rectangle plays.
+	visible_top_row = 0
+	return true
+
+# Place the room tiles exactly as the file stores them - no frame is added,
+# the room rectangle itself seals the hero in and the shape comes from the
+# tiles.
+func install_world_room_data(data:Dictionary) -> bool:
+	if data.is_empty():
+		return false
+	var width:int = int(data.get("width", 0))
+	var height:int = int(data.get("height", 0))
+	if width < 3 or height < 3:
+		return false
+	Stage_TILES.clear()
+	for row:int in height:
+		for column:int in width:
+			var tile:int = int(data.tiles[row][column])
+			if tile != G.EMPTY_CELL:
+				Stage_TILES.set_cell(Vector2i(column, row), 0, Vector2i(tile, 0))
+	var rect_value:Variant = data.get("rect", null)
+	if rect_value is Array and (rect_value as Array).size() >= 4:
+		room_rect = Rect2i(int(rect_value[0]), int(rect_value[1]), int(rect_value[2]), int(rect_value[3]))
+	else:
+		room_rect = Rect2i(0, 0, width, height)
+	return true
+
+func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
+	if is_instance_valid(sparkles):
+		sparkles.clear_sparks()
+	for counter:Hole_delay_counter_class in HOLES_ARR:
+		counter.free()
+	HOLES_ARR.clear()
+	dissolving_holes.clear()
+	bonus_item = null
+	bonus_frame = 0
+	bonus_collected = false
+	bot_step_claims.clear()
+	bot_step_requests.clear()
+	bot_step_queues.clear()
+	bot_debug_paths.clear()
+	bot_pathfinder.distances.clear()
+	bot_path_goal = Vector2i(-1, -1)
+	bot_path_cursor = 0
+	bot_path_timer = 0.0
+	for child:Node in level_objects.get_children():
+		if child is Character_class:
+			(child as Character_class).ANIM.free()
+	level_objects.free()
+	level_objects = Node2D.new()
+	level_objects.name = "LevelObjects"
+	CAM_link.add_child(level_objects)
+	clear_world_markers()
+	install_world_room_data(room_data)
+	Stage_TILES.show()
+	if not configure_world_room():
+		push_error("World room has no usable rectangle: " + room_id)
+		return
+	GOLD_TOTAL = 0
+	BOT_TOTAL = 0
+	exit_hidden_cells.clear()
+	exit_columns.clear()
+	exit_reveal_cells.clear()
+	exit_revealing = false
+	exit_ready = false
+	level_completed = false
+	exit_reveal_index = 0
+	exit_reveal_timer = 0.0
+	Init_Stage()
+	place_hero(at_cell, facing)
+	apply_world_gold_state()
+	build_world_objects()
+	PATH_GRID.clear()
+	for row:PackedInt32Array in GRID:
+		PATH_GRID.append(row.duplicate())
+	update_world_hud()
+	CAM_link.configure_room_bounds()
+	if is_instance_valid(Player_link):
+		CAM_link.start_position()
+	else:
+		push_error("World room has no HERO marker: " + room_id)
+		CAM_link.position = Vector2.ZERO
+	CAM_link.queue_redraw()
+	entry_grace = WORLD_ENTRY_GRACE
+	transition_lock = WORLD_TRANSITION_LOCK
+
+func place_hero(cell:Vector2i, facing:int) -> void:
+	if not is_instance_valid(Player_link):
+		return
+	if cell.x < 0 or cell.y < 0 or cell.x >= G.Columns or cell.y >= G.Rows:
+		return
+	Player_link.xi = cell.x
+	Player_link.yi = cell.y
+	Player_link.x = cell.x * G.Box_W + G.Box_hW
+	Player_link.y = cell.y * G.Box_W + G.Box_hW
+	Player_link.x_offset = 0
+	Player_link.y_offset = 0
+	Player_link.position = Vector2(Player_link.x, Player_link.y)
+	Player_link.face_dir = facing
+	Player_link.Body.scale.x = -facing
+	Player_link.enter_state(Character_class.STATE_IDLE)
+	Player_link.update_cell_info()
+	G.Player = Player_link
+
+# Piles the hero already collected are gone for good: the room is rebuilt
+# from its file and every pile whose HOME cell is in the save is dropped.
+func apply_world_gold_state() -> void:
+	if world == null:
+		return
+	for index:int in range(GOLD_ARR.size() - 1, -1, -1):
+		var pile:Object_class = GOLD_ARR[index]
+		if not is_instance_valid(pile):
+			GOLD_ARR.remove_at(index)
+			continue
+		var home:Vector2i = pile.gold_home
+		if home == Vector2i(-1, -1):
+			home = cell_from_position(pile.position)
+		if not world.is_collected(room_id, home):
+			continue
+		GOLD_ARR.remove_at(index)
+		if home.x >= 0 and home.x < G.Columns and home.y >= 0 and home.y < G.Rows:
+			GOLD_GRID[home.y][home.x] = 0
+		GOLD_TOTAL = maxi(GOLD_TOTAL - 1, 0)
+		pile.queue_free()
+
+func clear_world_markers() -> void:
+	for marker:Node2D in world_markers:
+		if is_instance_valid(marker):
+			marker.queue_free()
+	world_markers.clear()
+	room_crystals.clear()
+	room_sockets.clear()
+	save_cell = Vector2i(-1, -1)
+
+# Save points, keys and sockets are drawn as code-made placeholders until
+# the real sprites land.
+func build_world_objects() -> void:
+	save_cell = Vector2i(-1, -1)
+	for object:Variant in room_objects:
+		if not object is Dictionary:
+			continue
+		var entry:Dictionary = object
+		var kind:String = str(entry.get("type", ""))
+		var cell:Vector2i = WorldState_class.cell_from_array(entry.get("cell", []), Vector2i(-1, -1))
+		if cell.x < 0 or cell.y < 0:
+			continue
+		var marker:WorldMarker_class = WorldMarker_class.new()
+		marker.kind = kind
+		marker.colour = str(entry.get("color", ""))
+		marker.position = get_position_from_GRID_indexes(cell)
+		level_objects.add_child(marker)
+		world_markers.append(marker)
+		match kind:
+			"save":
+				if save_cell == Vector2i(-1, -1):
+					save_cell = cell
+			"crystal":
+				room_crystals.append({"cell": cell, "color": marker.colour, "node": marker})
+			"socket":
+				var open_cells:Array = []
+				var raw:Variant = entry.get("opens", [])
+				if raw is Array:
+					for value:Variant in (raw as Array):
+						var point:Vector2i = WorldState_class.cell_from_array(value, Vector2i(-1, -1))
+						if point.x >= 0 and point.y >= 0:
+							open_cells.append(point)
+				var already:bool = world != null and world.has_socket(room_id, marker.colour)
+				if already:
+					open_socket_cells(open_cells)
+					if is_instance_valid(marker):
+						marker.queue_free()
+				else:
+					room_sockets.append({"cell": cell, "color": marker.colour, "opens": open_cells, "node": marker})
+
+func open_socket_cells(cells:Array) -> void:
+	for cell:Vector2i in cells:
+		if cell.x < 0 or cell.y < 0 or cell.x >= G.Columns or cell.y >= G.Rows:
+			continue
+		GRID[cell.y][cell.x] = G.EMPTY_CELL
+		PATH_GRID[cell.y][cell.x] = G.EMPTY_CELL
+		Stage_TILES.erase_cell(cell + room_origin)
+
+func update_world_timers(delta:float) -> void:
+	entry_grace = maxf(entry_grace - delta, 0.0)
+	transition_lock = maxf(transition_lock - delta, 0.0)
+
+# Once per frame: the hero standing in a doorway, on a pile of keys or on a
+# socket, or under a save point. Returns true when the frame was spent on
+# that (a transition started, a window opened).
+func update_world_room_state() -> bool:
+	if room_busy or flow_busy or not is_instance_valid(Player_link):
+		return false
+	var cell:Vector2i = Vector2i(Player_link.xi, Player_link.yi)
+	# Step off the save point before it may open again.
+	if save_lock and cell != save_cell:
+		save_lock = false
+	if Player_link.x_offset == 0 and Player_link.y_offset == 0:
+		# Keys lying in the room.
+		for index:int in range(room_crystals.size() - 1, -1, -1):
+			var crystal:Dictionary = room_crystals[index]
+			if crystal.cell != cell:
+				continue
+			if world != null:
+				world.add_crystal(str(crystal.color))
+			var node:Variant = crystal.node
+			if node is Node2D and is_instance_valid(node):
+				(node as Node2D).queue_free()
+			room_crystals.remove_at(index)
+			music.play_sfx("get_gold")
+			update_world_hud()
+		# Sockets: a crystal of the matching colour opens the way.
+		for socket:Dictionary in room_sockets:
+			if socket.cell != cell or world == null:
+				continue
+			if not world.socket_colour_available(str(socket.color)):
+				continue
+			if not world.use_crystal(room_id, str(socket.color)):
+				continue
+			open_socket_cells(socket.opens)
+			var socket_node:Variant = socket.node
+			if socket_node is Node2D and is_instance_valid(socket_node):
+				(socket_node as Node2D).queue_free()
+			music.play_sfx("get_gold")
+			update_world_hud()
+			break
+		# Save point under the feet: the window freezes the room.
+		if not save_lock and transition_lock <= 0.0 and save_cell == cell:
+			open_world_save_prompt()
+			return true
+	# Doorways: standing on the exit cell walks to the next room.
+	if transition_lock > 0.0:
+		return false
+	for exit:Variant in room_exits:
+		if not exit is Dictionary:
+			continue
+		var doorway:Dictionary = exit
+		var exit_cell:Vector2i = WorldState_class.cell_from_array(doorway.get("cell", []), Vector2i(-1, -1))
+		if exit_cell != cell:
+			continue
+		var target:String = str(doorway.get("to", ""))
+		if target == "":
+			continue
+		var at:Vector2i = WorldState_class.cell_from_array(doorway.get("at", []), Vector2i(-1, -1))
+		var facing:int = 1
+		match str(doorway.get("side", "east")):
+			"west":
+				facing = -1
+			"east":
+				facing = 1
+			_:
+				facing = Player_link.face_dir
+		enter_room(target, at, facing)
+		return true
+	return false
+
+func update_world_hud() -> void:
+	if is_instance_valid(world_hud) and world != null:
+		world_hud.refresh(world, room_id)
+
+# ---------------- saving ----------------
+
+func open_world_save_prompt() -> void:
+	if not is_instance_valid(world_hud) or world == null:
+		return
+	gameplay_active = false
+	world_hud.open_save()
+
+func on_world_save_confirmed() -> void:
+	if world != null and is_instance_valid(Player_link):
+		world.room = room_id
+		world.at = Vector2i(Player_link.xi, Player_link.yi)
+		world.checkpoint_room = room_id
+		world.checkpoint_at = save_cell if save_cell != Vector2i(-1, -1) else world.at
+		var written:bool = world.write_save()
+		if is_instance_valid(world_hud):
+			world_hud.flash_message("GAME SAVED" if written else "SAVE FAILED")
+	save_lock = true
+	gameplay_active = true
+
+func on_world_save_cancelled() -> void:
+	save_lock = true
+	gameplay_active = true
+
+# ---------------- death ----------------
+
+# Death rolls the world back to the last save room: everything gathered
+# since then is lost, exactly like the real thing.
+func finish_world_death() -> void:
+	await fade_to(1.0)
+	if world == null:
+		flow_busy = false
+		return
+	var reloaded:bool = world.load_save()
+	if not reloaded:
+		var start:Dictionary = level_library.world_start(world.world)
+		if not start.is_empty():
+			world.begin_new(world.world, str(start.room), start.at)
+	var checkpoint:Array = world.checkpoint()
+	var target_room:String = str(checkpoint[0])
+	var target_at:Vector2i = checkpoint[1]
+	room_busy = false
+	await enter_room(target_room, target_at, 1, true)
+	# The hero wakes up on the save point itself: it must not open its
+	# window again until he steps off and comes back.
+	save_lock = true
+	# The death sequence stopped the room theme: bring it back with the
+	# room the checkpoint stands in.
+	music.play_observe()
+	await fade_to(0.0)
+	flow_busy = false

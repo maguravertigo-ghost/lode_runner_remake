@@ -7,9 +7,10 @@ extends Control
 signal start_requested
 signal options_requested
 signal editor_requested
+signal world_requested
 
 const LOGO_TEXTURE:Texture2D = preload("res://ASSETS/LOGO/LOGO.png")
-const ITEM_LABELS:Array[String] = ["START GAME", "EDITOR MODE", "OPTIONS"]
+const ITEM_LABELS:Array[String] = ["START GAME", "LODE RUNNER WORLD", "EDITOR MODE", "OPTIONS"]
 const ITEM_COLOR:Color = Color(0.55, 0.55, 0.55)
 
 var menu_items:Array[PixelFont] = []
@@ -72,8 +73,8 @@ func _ready() -> void:
 	block.anchor_bottom = 2.0 / 3.0
 	block.offset_left = -120.0
 	block.offset_right = 120.0
-	block.offset_top = -19.0
-	block.offset_bottom = 19.0
+	block.offset_top = -24.0
+	block.offset_bottom = 24.0
 
 	for label:String in ITEM_LABELS:
 		var item:PixelFont = PixelFont.new()
@@ -130,9 +131,12 @@ func _process(_delta:float) -> void:
 		confirm_selection()
 
 func confirm_selection() -> void:
-	if selection == 0:
-		start_requested.emit()
-	elif selection == 1:
-		editor_requested.emit()
-	elif selection == 2:
-		options_requested.emit()
+	match selection:
+		0:
+			start_requested.emit()
+		1:
+			world_requested.emit()
+		2:
+			editor_requested.emit()
+		3:
+			options_requested.emit()

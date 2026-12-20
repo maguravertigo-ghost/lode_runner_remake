@@ -1,0 +1,227 @@
+## The metroidvania world state: where the hero is, what he keeps between
+## rooms and what the save file holds. Classic stages never touch this
+## class - it exists only for the LODE RUNNER WORLD mode.
+##
+## Gold is the only progress: a pile collected anywhere is gone from the
+## world for good, which is why the file stores the collected HOME cells
+## per room instead of a plain counter (a pile a guard carried around and
+## dropped somewhere else still belongs to its home cell).
+class_name WorldState_class
+extends RefCounted
+
+const SAVE_VERSION:int = 1
+const SAVE_DIR:String = "user://worlds"
+const DEFAULT_WORLD:String = "demo"
+
+var world:String = DEFAULT_WORLD
+var room:String = ""
+var at:Vector2i = Vector2i(-1, -1)
+# The save room the hero wakes up in after a death.
+var checkpoint_room:String = ""
+var checkpoint_at:Vector2i = Vector2i(-1, -1)
+var hero_gold:int = 0
+var total_gold:int = 0
+# room id -> {"x:y": true}
+var collected:Dictionary = {}
+# crystal colour -> count
+var crystals:Dictionary = {}
+# "room:colour" -> true (the crystal is already in its socket)
+var sockets:Dictionary = {}
+# "room:target" -> true (buttons and doors stay open for the whole run)
+var switches:Dictionary = {}
+# room id -> true (the fog of war on the world map)
+var visited:Dictionary = {}
+
+static func save_path_for(world_name:String) -> String:
+	return SAVE_DIR + "/" + world_name + "/save_1.json"
+
+static func has_save_for(world_name:String) -> bool:
+	return FileAccess.file_exists(save_path_for(world_name))
+
+func save_path() -> String:
+	return save_path_for(world)
+
+func has_save() -> bool:
+	return FileAccess.file_exists(save_path())
+
+# A brand-new playthrough: nothing collected, nothing opened.
+func begin_new(world_name:String, start_room:String, start_at:Vector2i) -> void:
+	world = world_name
+	room = start_room
+	at = start_at
+	checkpoint_room = start_room
+	checkpoint_at = start_at
+	hero_gold = 0
+	collected.clear()
+	crystals.clear()
+	sockets.clear()
+	switches.clear()
+	visited.clear()
+	visited[start_room] = true
+
+static func cell_key(cell:Vector2i) -> String:
+	return "%d:%d" % [cell.x, cell.y]
+
+func is_collected(room_id:String, cell:Vector2i) -> bool:
+	if not collected.has(room_id):
+		return false
+	return (collected[room_id] as Dictionary).has(cell_key(cell))
+
+func collect(room_id:String, cell:Vector2i) -> void:
+	var key:String = cell_key(cell)
+	if is_collected(room_id, cell):
+		return
+	if not collected.has(room_id):
+		collected[room_id] = {}
+	(collected[room_id] as Dictionary)[key] = true
+	hero_gold = mini(hero_gold + 1, maxi(total_gold, hero_gold + 1))
+
+func gold_left() -> int:
+	return maxi(total_gold - hero_gold, 0)
+
+func is_finished() -> bool:
+	return total_gold > 0 and hero_gold >= total_gold
+
+func crystal_count(colour:String) -> int:
+	return int(crystals.get(colour, 0))
+
+func add_crystal(colour:String) -> void:
+	crystals[colour] = crystal_count(colour) + 1
+
+func socket_key(room_id:String, colour:String) -> String:
+	return room_id + ":" + colour
+
+func has_socket(room_id:String, colour:String) -> bool:
+	return sockets.has(socket_key(room_id, colour))
+
+func socket_colour_available(colour:String) -> bool:
+	return crystal_count(colour) > 0
+
+func use_crystal(room_id:String, colour:String) -> bool:
+	if not socket_colour_available(colour) or has_socket(room_id, colour):
+		return false
+	crystals[colour] = crystal_count(colour) - 1
+	sockets[socket_key(room_id, colour)] = true
+	return true
+
+func switch_key(room_id:String, target:String) -> String:
+	return room_id + ":" + target
+
+func is_switch_on(room_id:String, target:String) -> bool:
+	return switches.has(switch_key(room_id, target))
+
+func set_switch(room_id:String, target:String) -> void:
+	switches[switch_key(room_id, target)] = true
+
+# ---------------- save file ----------------
+
+func write_save() -> bool:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SAVE_DIR + "/" + world))
+	var data:Dictionary = {
+		"version": SAVE_VERSION,
+		"world": world,
+		"room": room,
+		"at": [at.x, at.y],
+		"checkpoint_room": checkpoint_room,
+		"checkpoint_at": [checkpoint_at.x, checkpoint_at.y],
+		"hero_gold": hero_gold,
+		"total_gold": total_gold,
+		"collected": _collected_to_json(),
+		"crystals": crystals.duplicate(),
+		"sockets": sockets.duplicate(),
+		"switches": switches.duplicate(),
+		"visited": visited.duplicate(),
+	}
+	var file:FileAccess = FileAccess.open(save_path(), FileAccess.WRITE)
+	if file == null:
+		push_warning("Could not write the world save: " + save_path())
+		return false
+	file.store_string(JSON.stringify(data, "  "))
+	file.close()
+	return true
+
+func load_save() -> bool:
+	var path:String = save_path()
+	if not FileAccess.file_exists(path):
+		return false
+	var file:FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return false
+	var parsed:Variant = JSON.parse_string(file.get_as_text())
+	file.close()
+	if not parsed is Dictionary:
+		return false
+	var data:Dictionary = parsed
+	if int(data.get("version", 0)) > SAVE_VERSION:
+		return false
+	world = str(data.get("world", DEFAULT_WORLD))
+	room = str(data.get("room", ""))
+	at = cell_from_array(data.get("at", []), Vector2i(-1, -1))
+	checkpoint_room = str(data.get("checkpoint_room", room))
+	checkpoint_at = cell_from_array(data.get("checkpoint_at", []), at)
+	hero_gold = int(data.get("hero_gold", 0))
+	total_gold = int(data.get("total_gold", hero_gold))
+	collected = _collected_from_json(data.get("collected", {}))
+	crystals = _dictionary_of_ints(data.get("crystals", {}))
+	sockets = _dictionary_of_true(data.get("sockets", {}))
+	switches = _dictionary_of_true(data.get("switches", {}))
+	visited = _dictionary_of_true(data.get("visited", {}))
+	if visited.is_empty() and room != "":
+		visited[room] = true
+	return room != ""
+
+# The checkpoint room/cell a death returns to; falls back to the first
+# room of the world when nothing was ever saved.
+func checkpoint() -> Array:
+	if checkpoint_room != "":
+		return [checkpoint_room, checkpoint_at]
+	return [room, at]
+
+static func cell_from_array(value:Variant, fallback:Vector2i = Vector2i.ZERO) -> Vector2i:
+	if value is Array and (value as Array).size() >= 2:
+		return Vector2i(int(value[0]), int(value[1]))
+	return fallback
+
+func _collected_to_json() -> Dictionary:
+	var out:Dictionary = {}
+	for room_id:String in collected:
+		var cells:Array = []
+		var keys:Array = (collected[room_id] as Dictionary).keys()
+		for key:String in keys:
+			var parts:PackedStringArray = key.split(":")
+			if parts.size() == 2:
+				cells.append([int(parts[0]), int(parts[1])])
+		out[room_id] = cells
+	return out
+
+func _collected_from_json(value:Variant) -> Dictionary:
+	var out:Dictionary = {}
+	if not value is Dictionary:
+		return out
+	for room_id:String in (value as Dictionary):
+		var cells:Dictionary = {}
+		var list:Variant = (value as Dictionary)[room_id]
+		if list is Array:
+			for cell:Variant in (list as Array):
+				var point:Vector2i = cell_from_array(cell, Vector2i(-1, -1))
+				if point.x >= 0 and point.y >= 0:
+					cells[cell_key(point)] = true
+		out[room_id] = cells
+	return out
+
+func _dictionary_of_ints(value:Variant) -> Dictionary:
+	var out:Dictionary = {}
+	if not value is Dictionary:
+		return out
+	for key:String in (value as Dictionary):
+		out[key] = int((value as Dictionary)[key])
+	return out
+
+func _dictionary_of_true(value:Variant) -> Dictionary:
+	var out:Dictionary = {}
+	if not value is Dictionary:
+		return out
+	for key:String in (value as Dictionary):
+		if bool((value as Dictionary)[key]):
+			out[key] = true
+	return out

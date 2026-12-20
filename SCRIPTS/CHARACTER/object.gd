@@ -5,6 +5,11 @@ extends Node2D
 # params~
 @export var Body:AnimatedSprite2D
 
+# Gold piles only: the cell this pile belongs to in the room file. A guard
+# may carry it around and drop it elsewhere; the world save still knows
+# which pile is gone.
+var gold_home:Vector2i = Vector2i(-1, -1)
+
 signal object_destroyed
 
 func _init(param_one_shot:bool = false) -> void:

@@ -14,6 +14,12 @@ var gold_blink_visible:bool = false
 # next transition. The bot may then pick the box up again.
 var gold_carry_steps:int = 0
 var gold_last_cell:Vector2i = Vector2i(-1, -1)
+# The home cell of the pile being carried (world mode bookkeeping).
+var gold_home_cell:Vector2i = Vector2i(-1, -1)
+# World mode: a guard only notices the hero when he comes close. Classic
+# stages keep the original global chase - asleep stays false there.
+const WAKE_DISTANCE_CELLS:float = 7.0
+var asleep:bool = false
 # Two-cell ladder dance breaker: the last two step origins and the
 # player's cell the last step was taken under. The original's scoring
 # flips between adjacent ladder rungs (an authentic loop), and the
@@ -503,15 +509,36 @@ func _ready() -> void:
 	ANIM.ADD_Anim_Layer(_die, 0, 3, 10.0, true)
 	
 	ANIM.switch(_idle)
+	# World mode: guards wait until the hero comes close. Classic stages
+	# keep the original global chase.
+	if is_instance_valid(G.GAME):
+		asleep = G.GAME.world_mode
 
 func _process(delta: float) -> void:
 	if not G.GAME.gameplay_active:
+		return
+	if asleep and not world_wake():
 		return
 	process_bot(delta)
 	# Must run even when process_bot waits/returns early: that is exactly
 	# how a bot could hover on another bot's head forever.
 	ensure_supported(delta)
 	update_gold_blink(delta)
+
+# World mode only: the guard stands still until the hero comes within the
+# wake distance (and never wakes during the entry grace). Classic stages
+# set asleep = false on spawn, so this returns true at once there.
+func world_wake() -> bool:
+	if not G.GAME.world_mode:
+		asleep = false
+		return true
+	if G.GAME.entry_grace > 0.0 or not is_instance_valid(G.Player):
+		return false
+	var distance_cells:float = G.Player.position.distance_to(position) / float(G.Box_W)
+	if distance_cells <= WAKE_DISTANCE_CELLS:
+		asleep = false
+		return true
+	return false
 
 func update_gold_blink(delta:float) -> void:
 	if gold_pocket == 0:
@@ -865,7 +892,8 @@ func gold_drop(cell:Vector2i) -> bool:
 	if not gold_can_drop(cell):
 		return false
 	gold_pocket = 0
-	G.GAME.GOLD_create(cell)
+	G.GAME.GOLD_create(cell, gold_home_cell)
+	gold_home_cell = Vector2i(-1, -1)
 	return true
 
 # Drop a carried box on the cell just left behind. The carry countdown only
