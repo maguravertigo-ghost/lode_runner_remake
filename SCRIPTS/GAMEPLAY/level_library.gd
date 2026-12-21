@@ -535,6 +535,18 @@ func door_entry_cell(target_data:Dictionary, side:String, from_cell:Vector2i) ->
 			return Vector2i(clampi(from_cell.x, inner_left, inner_right), inner_bottom)
 	return Vector2i(inner_left, inner_top)
 
+static func opposite_side(side:String) -> String:
+	match side:
+		"east":
+			return "west"
+		"west":
+			return "east"
+		"north":
+			return "south"
+		"south":
+			return "north"
+	return ""
+
 static func door_at(data:Dictionary, cell:Vector2i) -> Dictionary:
 	var exit_values:Variant = data.get("exits", [])
 	if not exit_values is Array:

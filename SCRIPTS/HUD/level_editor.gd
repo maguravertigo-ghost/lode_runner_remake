@@ -715,6 +715,10 @@ func _accept_room_row(row:int) -> void:
 				world_test_requested.emit(room_id)
 		3:
 			if room_id != "":
+				# The start is read from the room on disk, so the room open in
+				# the editor is written first - the marker just painted counts.
+				if editing_world and world_room_id == room_id:
+					level_library.save_world_room(world_room_id, data)
 				var room_data:Dictionary = level_library.load_world_room(room_id)
 				var at:Vector2i = level_library.hero_cell_of(room_data)
 				if level_library.set_world_start(world_name, room_id, at):

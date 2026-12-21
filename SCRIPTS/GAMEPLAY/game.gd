@@ -2202,6 +2202,30 @@ func grab_entry_ladder(side:String) -> void:
 		return
 	Player_link.enter_state(Character_class.STATE_WALK_LADDER)
 
+# The hero comes out exactly on the doorway of the new room - the marker that
+# leads back where he came from, which is the mirror of the one he used - or on
+# the ladder under it. Only a room without such a doorway falls back to the
+# entry cell stored in the exit.
+func door_landing_cell(at:Vector2i, side:String, from_room:String) -> Vector2i:
+	var back_side:String = LevelLibrary.opposite_side(side)
+	if back_side == "" or from_room == "":
+		return at
+	var exits:Variant = room_data.get("exits", [])
+	if not exits is Array:
+		return at
+	for value:Variant in (exits as Array):
+		if not value is Dictionary:
+			continue
+		var doorway:Dictionary = value
+		if str(doorway.get("side", "")) != back_side:
+			continue
+		if str(doorway.get("to", "")) != from_room:
+			continue
+		var cell:Vector2i = WorldState_class.cell_from_array(doorway.get("cell", []), Vector2i(-1, -1))
+		if cell.x >= 0 and cell.y >= 0:
+			return cell
+	return at
+
 # The doorway as one uncontrollable movement: a last step over the edge, the
 # room darkens under the hero, the swap happens on the dark while he slides to
 # his new doorway, the dark lifts. Nothing here can be cancelled half way -
@@ -2251,6 +2275,7 @@ func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false, side:S
 	gameplay_active = false
 	save_lock = false
 	transition_lock = WORLD_TRANSITION_LOCK
+	var from_room:String = room_id
 	# Where the hero stands on the screen now: he keeps that spot while the
 	# room is swapped, then slides to the doorway of the new room.
 	var slide_from:Vector2 = Vector2.ZERO
@@ -2265,7 +2290,6 @@ func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false, side:S
 		await room_fade_to(1.0)
 	room_id = id
 	world.room = id
-	world.at = at
 	world.visited[id] = true
 	room_data = level_library.load_world_room(id)
 	if room_data.is_empty():
@@ -2274,6 +2298,8 @@ func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false, side:S
 		room_busy = false
 		await leave_world_to_menu()
 		return
+	at = door_landing_cell(at, side, from_room)
+	world.at = at
 	world_log("enter " + id + " at " + str(at))
 	room_exits = room_data.get("exits", [])
 	room_objects = room_data.get("objects", [])
@@ -2339,6 +2365,8 @@ func install_world_room_data(data:Dictionary) -> bool:
 	return true
 
 func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
+	# The marker leaves the board: the world says where the hero stands.
+	clear_hero_marker(room_data)
 	if is_instance_valid(sparkles):
 		sparkles.clear_sparks()
 	for counter:Hole_delay_counter_class in HOLES_ARR:
@@ -2411,7 +2439,30 @@ func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
 func cell_is_free_for_hero(cell:Vector2i) -> bool:
 	if cell.x < 0 or cell.y < 0 or cell.x >= G.Columns or cell.y >= G.Rows:
 		return false
-	return GRID[cell.y][cell.x] < G.Tile.BRICKS
+	var value:int = GRID[cell.y][cell.x]
+	# The hero marker counts as free: that is exactly the cell the author drew
+	# him on, and reading it as a wall used to drop him somewhere on the left.
+	return value < G.Tile.BRICKS or value == G.Tile.HERO
+
+# The hero marker of a room is a spawn point, not a piece of the room: it is
+# taken out of the data before the room is built, so the hero stands on the
+# marker instead of in front of a ghost of himself. Returns the cell it was
+# on, so a caller may use it as a fallback spawn.
+func clear_hero_marker(room_data:Dictionary) -> Vector2i:
+	var rows:Variant = room_data.get("tiles", [])
+	if not rows is Array:
+		return Vector2i(-1, -1)
+	var found:Vector2i = Vector2i(-1, -1)
+	for y:int in (rows as Array).size():
+		var row:Variant = (rows as Array)[y]
+		if not row is Array:
+			continue
+		for x:int in (row as Array).size():
+			if int((row as Array)[x]) == G.Tile.HERO:
+				(row as Array)[x] = G.EMPTY_CELL
+				if found.x < 0:
+					found = Vector2i(x, y)
+	return found
 
 # The doorway cell if it still works, otherwise the first free cell from the
 # bottom of the room: a redrawn room must never drop the hero inside a wall.
