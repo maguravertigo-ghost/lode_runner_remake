@@ -5,7 +5,8 @@
 ##
 ##   INFO      what the hero carries: room, gold, crystals, map percentage
 ##   MAP       the world map itself (see WorldMapView_class)
-##   SETTINGS  OPTIONS and EXIT TO MAIN MENU
+##   SETTINGS  OPTIONS, BACK TO EDITOR (a sandbox run only) and always last
+##             EXIT TO MAIN MENU
 ##
 ## Focus walks between the tab bar and the content: on the tab bar the shot
 ## buttons switch tabs, inside the content they act on the focused row. That
@@ -17,13 +18,19 @@ extends Control
 
 signal resume_requested
 signal options_requested
+signal editor_requested
 signal exit_requested
 
 const TAB_INFO:int = 0
 const TAB_MAP:int = 1
 const TAB_SETTINGS:int = 2
 const TABS:Array[String] = ["INFO", "MAP", "SETTINGS"]
-const SETTINGS_LABELS:Array[String] = ["OPTIONS", "EXIT TO MAIN MENU"]
+const OPTIONS_LABEL:String = "OPTIONS"
+const EDITOR_LABEL:String = "BACK TO EDITOR"
+const EXIT_LABEL:String = "EXIT TO MAIN MENU"
+# The room editor plays its rooms in a sandbox: there is an editor to go back
+# to, and EXIT stays last in both cases.
+const SETTINGS_MAX:int = 3
 
 # Where the input goes: the top tab bar or the open tab.
 const FOCUS_TABS:int = 0
@@ -51,6 +58,8 @@ const SETTINGS_STEP:float = 16.0
 const ROW_LEFT:float = 22.0
 const MARKER_SIZE:Vector2 = Vector2(6.0, 4.0)
 
+# Filled by open(): a sandbox run gets the BACK TO EDITOR row.
+var settings_labels:Array[String] = [OPTIONS_LABEL, EXIT_LABEL]
 var tab_index:int = TAB_INFO
 var focus:int = FOCUS_TABS
 var settings_index:int = 0
@@ -92,7 +101,7 @@ func _ready() -> void:
 		line.offset_bottom = line.offset_top + 12.0
 		info_lines.append(line)
 
-	for index:int in SETTINGS_LABELS.size():
+	for index:int in SETTINGS_MAX:
 		var item:PixelFont = _make_label("Setting" + str(index), false)
 		item.offset_left = ROW_LEFT
 		item.offset_top = SETTINGS_TOP + float(index) * SETTINGS_STEP
@@ -162,6 +171,9 @@ func _make_label(node_name:String, top_wide:bool = true) -> PixelFont:
 func open(state:WorldState_class, rooms:Array) -> void:
 	world = state
 	map_rooms = rooms
+	settings_labels = [OPTIONS_LABEL, EXIT_LABEL]
+	if state != null and state.no_save:
+		settings_labels = [OPTIONS_LABEL, EDITOR_LABEL, EXIT_LABEL]
 	settings_index = 0
 	confirm_exit = false
 	confirm_index = CONFIRM_STAY
@@ -186,13 +198,17 @@ func _content_has_rows() -> bool:
 func _activate_row() -> void:
 	if tab_index != TAB_SETTINGS:
 		return
-	if settings_index == 0:
+	var label:String = settings_labels[clampi(settings_index, 0, settings_labels.size() - 1)]
+	if label == OPTIONS_LABEL:
 		options_requested.emit()
-	else:
-		confirm_exit = true
-		confirm_index = CONFIRM_STAY
-		input_lock = OPEN_LOCK_SECONDS
-		_refresh()
+		return
+	if label == EDITOR_LABEL:
+		editor_requested.emit()
+		return
+	confirm_exit = true
+	confirm_index = CONFIRM_STAY
+	input_lock = OPEN_LOCK_SECONDS
+	_refresh()
 
 func _refresh() -> void:
 	if not is_instance_valid(hint):
@@ -204,8 +220,9 @@ func _refresh() -> void:
 		info_lines[index].visible = not confirm_exit and tab_index == TAB_INFO
 	for index:int in settings_items.size():
 		var focused:bool = focus == FOCUS_CONTENT and index == settings_index
-		settings_items[index].set_text(SETTINGS_LABELS[index], Color.WHITE if focused else ITEM_COLOR)
-		settings_items[index].visible = not confirm_exit and tab_index == TAB_SETTINGS
+		var known:bool = index < settings_labels.size()
+		settings_items[index].set_text(settings_labels[index] if known else "", Color.WHITE if focused else ITEM_COLOR)
+		settings_items[index].visible = known and not confirm_exit and tab_index == TAB_SETTINGS
 	settings_note.set_text("progress is kept at save points, not here", DIM_COLOR)
 	settings_note.visible = not confirm_exit and tab_index == TAB_SETTINGS
 	map_view.visible = not confirm_exit and tab_index == TAB_MAP
@@ -288,7 +305,7 @@ func _process(delta:float) -> void:
 			_refresh()
 		return
 	if down:
-		if tab_index == TAB_SETTINGS and settings_index < SETTINGS_LABELS.size() - 1:
+		if tab_index == TAB_SETTINGS and settings_index < settings_labels.size() - 1:
 			settings_index += 1
 			_refresh()
 		return

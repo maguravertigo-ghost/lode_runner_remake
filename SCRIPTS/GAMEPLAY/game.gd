@@ -307,6 +307,7 @@ func _ready() -> void:
 	world_pause.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	world_pause.resume_requested.connect(on_world_pause_resume)
 	world_pause.options_requested.connect(on_world_pause_options)
+	world_pause.editor_requested.connect(on_world_pause_editor)
 	world_pause.exit_requested.connect(on_world_pause_exit)
 	world_pause.hide()
 	music.play_menu()
@@ -1967,8 +1968,23 @@ func on_world_pause_options() -> void:
 	if is_instance_valid(options_menu):
 		options_menu.open()
 
+# SETTINGS -> BACK TO EDITOR: the row only exists for a sandbox run started
+# from the room editor, and it is the quick way back to what was being drawn.
+func on_world_pause_editor() -> void:
+	if not is_instance_valid(world_pause) or world == null or not world.no_save:
+		return
+	world_pause.hide()
+	get_tree().paused = false
+	music.resume_all_sfx()
+	if flow_busy:
+		return
+	var back_room:String = room_id if room_id != "" else world.room
+	sandbox_back_to_editor(back_room)
+
 # SETTINGS -> EXIT: a hard exit. Only the checkpoints are on disk, so the
-# run continues from the last save room when the world is entered again.
+# run continues from the last save room when the world is entered again. A
+# sandbox run leaves to the menu like any other - the editor row is the way
+# back to the room being drawn.
 func on_world_pause_exit() -> void:
 	if is_instance_valid(world_pause):
 		world_pause.hide()
@@ -2088,11 +2104,6 @@ func start_world_sandbox(start_room:String) -> void:
 # layers restored, the world state dropped (the file keeps the progress).
 func leave_world_to_menu() -> void:
 	reset_room_fade()
-	if world != null and world.no_save:
-		# A sandbox run came from the world editor: go back to the room.
-		var back_room:String = room_id if room_id != "" else world.room
-		await sandbox_back_to_editor(back_room)
-		return
 	await fade_to(1.0)
 	world_mode = false
 	room_busy = false

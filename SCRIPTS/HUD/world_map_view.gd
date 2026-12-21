@@ -5,6 +5,10 @@
 ## the hero has actually stood in are drawn - everything else stays fog, so
 ## the map fills up as the world is explored.
 ##
+## The hero himself is a small square blinking white and dark in the middle of
+## the cell of the room he is standing in, so the map answers "where am I" at a
+## glance.
+##
 ## The same view is meant for the world editor later: it can reveal the whole
 ## world and draw a cursor over the room grid.
 class_name WorldMapView_class
@@ -21,6 +25,12 @@ const SCREEN_LABEL_COLOR:Color = Color(0.85, 0.85, 0.85)
 const CURSOR_BLINK_SECONDS:float = 0.12
 const CURSOR_ON_COLOR:Color = Color(1.0, 1.0, 1.0)
 const CURSOR_OFF_COLOR:Color = Color(0.12, 0.12, 0.14)
+# The hero marker: a slow-ish white/dark blink in the middle of his room cell
+# (the cursor above is fast on purpose - they must not read the same).
+const HERO_BLINK_SECONDS:float = 0.25
+const HERO_ON_COLOR:Color = Color(1.0, 1.0, 1.0)
+const HERO_OFF_COLOR:Color = Color(0.08, 0.08, 0.10)
+const HERO_FRAME_COLOR:Color = Color(1.0, 1.0, 1.0, 0.85)
 
 # From LevelLibrary.world_map_rooms(): id, name, map, screens, exits, save.
 var rooms:Array = []
@@ -41,6 +51,8 @@ var auto_zoom:bool = false
 var blink_cursor:bool = true
 var cursor_blink_timer:float = 0.0
 var cursor_on:bool = true
+var hero_blink_timer:float = 0.0
+var hero_on:bool = true
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -70,14 +82,20 @@ func tile_size() -> float:
 	return float(TILE * zoom)
 
 func _process(delta:float) -> void:
-	if not show_cursor or not blink_cursor or not visible:
+	if not visible:
 		return
-	cursor_blink_timer += delta
-	if cursor_blink_timer < CURSOR_BLINK_SECONDS:
-		return
-	cursor_blink_timer = 0.0
-	cursor_on = not cursor_on
-	queue_redraw()
+	if show_cursor and blink_cursor:
+		cursor_blink_timer += delta
+		if cursor_blink_timer >= CURSOR_BLINK_SECONDS:
+			cursor_blink_timer = 0.0
+			cursor_on = not cursor_on
+			queue_redraw()
+	if not _hero_room().is_empty():
+		hero_blink_timer += delta
+		if hero_blink_timer >= HERO_BLINK_SECONDS:
+			hero_blink_timer = 0.0
+			hero_on = not hero_on
+			queue_redraw()
 
 func set_cursor(cell:Vector2i) -> void:
 	if cursor == cell:
@@ -100,6 +118,7 @@ func _draw() -> void:
 	for room_value:Variant in rooms:
 		if room_value is Dictionary:
 			_draw_room(room_value, origin)
+	_draw_hero(origin)
 	if show_cursor:
 		var cursor_pos:Vector2 = origin + Vector2(cursor) * tile_size()
 		var cursor_tile:float = tile_size()
@@ -108,6 +127,33 @@ func _draw() -> void:
 		# without painting over the room the author is looking at.
 		draw_rect(Rect2(cursor_pos, Vector2(cursor_tile, cursor_tile)), cursor_colour, false, 1.0)
 		draw_rect(Rect2(cursor_pos - Vector2(1, 1), Vector2(cursor_tile + 2, cursor_tile + 2)), cursor_colour, false, 1.0)
+
+# The room the hero is in, as the map describes rooms.
+func _hero_room() -> Dictionary:
+	if world == null or world.room == "":
+		return {}
+	for room_value:Variant in rooms:
+		if not room_value is Dictionary:
+			continue
+		var room:Dictionary = room_value
+		if str(room.get("id", "")) == world.room:
+			return room
+	return {}
+
+# A white/dark square in the middle of the hero's cell: the answer to "where
+# am I" on a map made of 8 px cells.
+func _draw_hero(origin:Vector2) -> void:
+	var room:Dictionary = _hero_room()
+	if room.is_empty():
+		return
+	var tile:float = tile_size()
+	var screens:Vector2i = room.get("screens", Vector2i.ONE)
+	var cell:Vector2i = room.get("map", Vector2i.ZERO)
+	var spot:Vector2 = origin + (Vector2(cell) + Vector2(screens) * 0.5) * tile
+	var side:float = maxf(3.0, floorf(tile * 0.5))
+	var top_left:Vector2 = spot - Vector2(side, side) * 0.5
+	draw_rect(Rect2(top_left, Vector2(side, side)), HERO_ON_COLOR if hero_on else HERO_OFF_COLOR, true)
+	draw_rect(Rect2(top_left, Vector2(side, side)), HERO_FRAME_COLOR, false, 1.0)
 
 # Top left corner of the map grid, centred inside view_area.
 func _origin() -> Vector2:
