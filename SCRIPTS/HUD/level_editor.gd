@@ -84,13 +84,15 @@ const DOOR_ERASE_SLOT:int = 14
 # the room down, and the world map turns that room yellow by itself.
 const SAVE_SLOT:int = 15
 const PICKER_SLOTS:int = 16
+# The palette table: at most this many icons per row, and the panel keeps this
+# much room free on each side of the viewport.
+const PICKER_COLUMNS:int = 8
+const PICKER_MARGIN:float = 16.0
 const DOOR_COLOR:Color = Color(1.0, 0.62, 0.15)
 const DOOR_BAD_COLOR:Color = Color(1.0, 0.25, 0.25)
 # A door that has no room behind it yet: laid out, but asleep.
 const DOOR_DIM_COLOR:Color = Color(0.55, 0.55, 0.62)
-# A door of a neighbour room lands here: cyan outline, so the author can put
-# the matching door exactly on that cell.
-const INCOMING_COLOR:Color = Color(0.35, 0.75, 1.0, 0.9)
+# The save point of the room: the same green checkpoint the game draws.
 const SAVE_COLOR:Color = Color(0.35, 1.0, 0.45)
 
 var win:int = Win.NONE
@@ -121,9 +123,6 @@ var world_map_rooms:Array = []
 var map_cursor:Vector2i = Vector2i.ZERO
 var map_view:WorldMapView_class
 var screen_grid_on:bool = true
-# Where the doors of the neighbours land in this room: cell + the direction
-# the hero walks in with. Redrawn when a room is opened or saved.
-var incoming_doors:Array = []
 # A written room can still fail to reach the disk; the SAVED window says so
 # instead of claiming success.
 var save_failed:bool = false
@@ -318,7 +317,7 @@ func _refresh() -> void:
 		else:
 			hint_label.set_text("stage will\nremains unchanged", HINT_COLOR)
 	elif win == Win.WORLD_MAP:
-		hint_label.set_text("arrows move   start open   esc back", HINT_COLOR)
+		hint_label.set_text("arrows move   start open   select top menu", HINT_COLOR)
 	elif win == Win.ROOM:
 		var room_here:String = _room_at(map_cursor)
 		if room_here == "":
@@ -528,7 +527,6 @@ func _do_save() -> void:
 		save_failed = not level_library.save_world_room(world_room_id, data)
 		if not save_failed:
 			_refresh_world_rooms()
-			_refresh_incoming_doors()
 		_show_window(Win.SAVED)
 		return
 	level_library.save_level(stage_number, data)
@@ -563,7 +561,6 @@ func _enter_world_editor() -> void:
 	editing_world = true
 	world_name = WorldState_class.DEFAULT_WORLD
 	world_room_id = ""
-	incoming_doors.clear()
 	map_view.auto_zoom = false
 	map_view.blink_cursor = true
 	map_view.show_cursor = true
@@ -578,6 +575,38 @@ func _enter_world_editor() -> void:
 func _refresh_world_rooms() -> void:
 	world_map_rooms = level_library.world_map_rooms(world_name)
 	LevelLibrary.park_map_rooms(world_map_rooms)
+	_patch_open_room()
+	if is_instance_valid(map_view):
+		map_view.refresh(world_map_rooms, null, true)
+		map_view.set_cursor(map_cursor)
+
+# The list is read from the disk, so the room under edit would keep its old
+# doors and its old save point. Patch it from memory: the map shows the room
+# as it will be once SAVE ROOM writes it - including the yellow of a room
+# whose save point was just put down or taken away.
+func _patch_open_room() -> void:
+	if not editing_world or world_room_id == "":
+		return
+	for value:Variant in world_map_rooms:
+		if not value is Dictionary:
+			continue
+		var room:Dictionary = value
+		if str(room.get("id", "")) != world_room_id:
+			continue
+		var sides:Array[String] = []
+		for exit_value:Variant in _exits_of(data):
+			if not exit_value is Dictionary:
+				continue
+			var side:String = str((exit_value as Dictionary).get("side", ""))
+			if side != "" and not sides.has(side):
+				sides.append(side)
+		room["exits"] = sides
+		var save_here:bool = false
+		for object_value:Variant in _objects_of():
+			if object_value is Dictionary and str((object_value as Dictionary).get("type", "")) == "save":
+				save_here = true
+		room["save"] = save_here
+		return
 
 func _map_cell_of(room_id:String) -> Vector2i:
 	for value:Variant in world_map_rooms:
@@ -638,6 +667,12 @@ func _clamp_map_cursor() -> void:
 	map_cursor = Vector2i(clampi(map_cursor.x, min_cell.x, max_cell.x), clampi(map_cursor.y, min_cell.y, max_cell.y))
 
 func _process_world_map() -> void:
+	# SELECT walks up a level: the map sits under the top window, while START
+	# opens the window of the cell the cursor stands on.
+	if Input.is_action_just_pressed("select"):
+		_show_window(Win.TOP)
+		input_lock = OPEN_LOCK_SECONDS
+		return
 	if _accept_pressed():
 		_show_window(Win.ROOM)
 		input_lock = OPEN_LOCK_SECONDS
@@ -713,7 +748,6 @@ func _enter_world_room(room_id:String) -> void:
 	_refresh_world_rooms()
 	data = loaded
 	_repair_doors()
-	_refresh_incoming_doors()
 	# Straight into the tile grid, exactly like EDIT STAGE does for a classic
 	# level: the window stack (SAVE ROOM / DISCARD / BACK) is reached with G
 	# from there. Opening the stack instead left the author stuck in a menu.
@@ -767,71 +801,9 @@ func _draw_side_arrow(center:Vector2, side:String, colour:Color, box:float) -> v
 			points = PackedVector2Array([center + Vector2(half * 1.5, 0.0), center + Vector2(-half * 0.7, -half), center + Vector2(-half * 0.7, half)])
 	draw_colored_polygon(points, colour)
 
-# The neighbour rooms' doors that lead in here: their landing cell and the
-# direction the hero walks in with. Cached on purpose - reading four room
-# files every frame would hammer the disk.
-func _refresh_incoming_doors() -> void:
-	incoming_doors.clear()
-	if not editing_world:
-		return
-	for side:String in DOOR_SLOTS:
-		var neighbour:Dictionary = _neighbor_room(side)
-		if neighbour.is_empty():
-			continue
-		var neighbour_id:String = str(neighbour.get("id", ""))
-		if neighbour_id == world_room_id:
-			continue
-		var neighbour_data:Dictionary = level_library.load_world_room(neighbour_id)
-		if neighbour_data.is_empty():
-			continue
-		for value:Variant in _exits_of(neighbour_data):
-			if not value is Dictionary:
-				continue
-			var doorway:Dictionary = value
-			if str(doorway.get("to", "")) != world_room_id:
-				continue
-			var at:Vector2i = WorldState_class.cell_from_array(doorway.get("at", []), Vector2i(-1, -1))
-			if at.x < 0 or at.y < 0:
-				continue
-			incoming_doors.append({
-				"cell": at,
-				"side": str(doorway.get("side", side)),
-				"room": neighbour_id,
-				"door_cell": WorldState_class.cell_from_array(doorway.get("cell", []), Vector2i(-1, -1)),
-			})
-	queue_redraw()
-
-func _draw_incoming_doors() -> void:
-	if not editing_world:
-		return
-	var cam = G.CAM
-	var cell_offset:float = _cell_offset()
-	var box:float = G.Box_W
-	for value:Variant in incoming_doors:
-		if not value is Dictionary:
-			continue
-		var mark:Dictionary = value
-		var cell:Vector2i = mark.get("cell", Vector2i(-1, -1))
-		if cell.x < 0 or cell.y < 0:
-			continue
-		var top_left:Vector2 = Vector2((cell.x + cell_offset) * box, (cell.y + cell_offset) * box) + Vector2(cam.position)
-		# Four corner ticks: a landing mark of a neighbour's door, not a door
-		# of this room - it must never read as something the author placed.
-		var tick:float = maxf(box * 0.3, 2.0)
-		var corners:Array[Vector2] = [
-			top_left, top_left + Vector2(box, 0.0),
-			top_left + Vector2(0.0, box), top_left + Vector2(box, box),
-		]
-		for index:int in corners.size():
-			var corner:Vector2 = corners[index]
-			var to_x:float = tick if index % 2 == 0 else -tick
-			var to_y:float = tick if index < 2 else -tick
-			draw_line(corner, corner + Vector2(to_x, 0.0), INCOMING_COLOR, 1.0)
-			draw_line(corner, corner + Vector2(0.0, to_y), INCOMING_COLOR, 1.0)
-		draw_rect(Rect2(top_left + Vector2(box, box) * 0.5 - Vector2(1.0, 1.0), Vector2(2.0, 2.0)), INCOMING_COLOR, true)
-
-# The objects of the room are drawn the same way the game draws them: a save
-# point is the yellow square with a core.
+# The objects of the room are drawn the way the game draws them: a save point
+# is the green checkpoint square of the world, and the room that holds one
+# turns yellow on the map by itself.
 func _draw_world_objects() -> void:
 	if not editing_world or not data.has("objects"):
 		return
@@ -944,45 +916,38 @@ func _tidy_doors() -> void:
 	data["exits"] = kept
 	hint_label.set_text("doors %d -> %d   save room to keep it" % [exits.size(), kept.size()], HINT_COLOR)
 	_refresh_world_rooms()
-	_refresh_incoming_doors()
 	queue_redraw()
 
-# The eraser clears this room's own door first. If the cell only holds the
-# landing mark of a neighbour's door, that door is taken out of the neighbour
-# room: an author who erases a door means the door is gone, not half of it.
+# The eraser takes away whatever stands on the cell: a door of this room, or
+# an object like the save point. A room owns its doors and its objects, and no
+# other room is ever written behind the author's back.
 func _erase_at(cell:Vector2i) -> void:
 	if not _door_at_cell(cell).is_empty():
 		_remove_door(cell)
 		hint_label.set_text("door removed   save room to keep it", HINT_COLOR)
 		return
-	if _erase_incoming_door(cell):
+	if _take_object_at(cell):
 		return
 	hint_label.set_text("nothing to erase here", HINT_COLOR)
 
-func _erase_incoming_door(cell:Vector2i) -> bool:
-	for value:Variant in incoming_doors:
-		if not value is Dictionary:
-			continue
-		var mark:Dictionary = value
-		var at:Vector2i = mark.get("cell", Vector2i(-1, -1))
-		if at != cell:
-			continue
-		var owner_id:String = str(mark.get("room", ""))
-		var door_cell:Vector2i = mark.get("door_cell", Vector2i(-1, -1))
-		if owner_id == "" or door_cell.x < 0:
-			continue
-		var owner_data:Dictionary = level_library.load_world_room(owner_id)
-		if owner_data.is_empty():
-			continue
-		var owner_exits:Array = _exits_of(owner_data)
-		owner_data["exits"] = LevelLibrary.drop_exit_entry(owner_exits, door_cell)
-		if level_library.save_world_room(owner_id, owner_data):
-			_refresh_world_rooms()
-			_refresh_incoming_doors()
-			hint_label.set_text("door of " + WorldState_class.short_room(owner_id) + " removed", HINT_COLOR)
-			return true
-	hint_label.set_text("nothing to erase here", HINT_COLOR)
-	return false
+func _take_object_at(cell:Vector2i) -> bool:
+	var objects:Array = _objects_of()
+	var kept:Array = []
+	var found:String = ""
+	for value:Variant in objects:
+		if value is Dictionary:
+			var at:Vector2i = WorldState_class.cell_from_array((value as Dictionary).get("cell", []), Vector2i(-1, -1))
+			if at == cell:
+				found = str((value as Dictionary).get("type", ""))
+				continue
+		kept.append(value)
+	if found == "":
+		return false
+	data["objects"] = kept
+	_refresh_world_rooms()
+	hint_label.set_text(("save point removed" if found == "save" else "object removed") + "   save room to keep it", HINT_COLOR)
+	queue_redraw()
+	return true
 
 # A save point is an object, not a tile: the world map reads it as the yellow
 # checkpoint room. One per room - putting a new one moves the checkpoint.
@@ -1203,7 +1168,6 @@ func _draw() -> void:
 		_draw_grid()
 		_draw_world_exits()
 		_draw_world_objects()
-		_draw_incoming_doors()
 		_draw_cursor()
 		return
 	if win == Win.PICKER:
@@ -1268,9 +1232,15 @@ func _draw_outline(rect:Rect2, width:float, color:Color) -> void:
 func _draw_picker() -> void:
 	var icon:float = G.Box_W
 	var gap:float = 4.0
-	var width:float = PICKER_SLOTS * (icon + gap) - gap
-	var height:float = icon + 2.0 * LETTER
-	var panel:Rect2 = Rect2((size.x - width) * 0.5 - LETTER, (size.y - height) * 0.5, width + 2.0 * LETTER, height)
+	# The palette is a table, not a row: one row of sixteen icons ran off both
+	# edges of the viewport. The panel keeps a 16 px margin on every side.
+	var usable:float = size.x - 2.0 * PICKER_MARGIN - 2.0 * LETTER
+	var columns:int = int(floor((usable + gap) / (icon + gap)))
+	columns = clampi(columns, 1, mini(PICKER_COLUMNS, PICKER_SLOTS))
+	var rows:int = int(ceil(float(PICKER_SLOTS) / float(columns)))
+	var width:float = float(columns) * (icon + gap) - gap
+	var height:float = float(rows) * (icon + gap) - gap
+	var panel:Rect2 = Rect2((size.x - width) * 0.5 - LETTER, (size.y - height) * 0.5 - LETTER, width + 2.0 * LETTER, height + 2.0 * LETTER)
 	var style:StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = PANEL_COLOR
 	style.border_color = BORDER_COLOR
@@ -1280,9 +1250,9 @@ func _draw_picker() -> void:
 	draw_style_box(style, panel)
 	var tile_set:TileSet = G.GAME.Stage_TILES.tile_set
 	var source:TileSetAtlasSource = tile_set.get_source(0) as TileSetAtlasSource
-	var y:float = panel.position.y + LETTER
 	for index:int in PICKER_SLOTS:
-		var x:float = panel.position.x + LETTER + index * (icon + gap)
+		var x:float = panel.position.x + LETTER + float(index % columns) * (icon + gap)
+		var y:float = panel.position.y + LETTER + float(index / columns) * (icon + gap)
 		var rect:Rect2 = Rect2(x, y, icon, icon)
 		if index >= DOOR_SLOT and index < DOOR_ERASE_SLOT:
 			# A door: a dark cell with an arrow through it.
