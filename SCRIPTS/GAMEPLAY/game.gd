@@ -28,6 +28,12 @@ const WORLD_TRANSITION_LOCK:float = 0.4
 # Room fade: quick enough to read as one movement, long enough to hide the
 # swap of the room under the hero.
 const ROOM_FADE_SECONDS:float = 0.18
+# A doorway is one movement with no way back: the hero takes a last step over
+# the edge (a frozen run frame), the room darkens under him, he slides on the
+# dark to the spot he will stand on in the new room, the dark lifts. Long
+# enough that standing on an edge and hopping left-right cannot be spammed.
+const DOOR_STEP_SECONDS:float = 0.10
+const DOOR_SLIDE_SECONDS:float = 0.18
 # How deep the room fade sits in the canvas: the room (z 0) is under it, the
 # hero is lifted above it for the length of a transition.
 const ROOM_FADE_Z:int = 4080
@@ -2196,6 +2202,46 @@ func grab_entry_ladder(side:String) -> void:
 		return
 	Player_link.enter_state(Character_class.STATE_WALK_LADDER)
 
+# The doorway as one uncontrollable movement: a last step over the edge, the
+# room darkens under the hero, the swap happens on the dark while he slides to
+# his new doorway, the dark lifts. Nothing here can be cancelled half way -
+# that is what keeps a player from hopping back and forth on an edge.
+func cross_door(target:String, at:Vector2i, side:String, facing:int) -> void:
+	if room_busy or flow_busy or world == null:
+		return
+	gameplay_active = false
+	transition_lock = WORLD_TRANSITION_LOCK
+	set_hero_above_room_fade(true)
+	await hero_step_through(side)
+	if world == null:
+		return
+	room_busy = false
+	await enter_room(target, at, facing, false, side)
+
+# A frozen run frame carries the hero half a cell further, over the edge.
+func hero_step_through(side:String) -> void:
+	if not is_instance_valid(Player_link):
+		return
+	var step:Vector2i = LevelLibrary.side_delta(side)
+	if step == Vector2i.ZERO:
+		return
+	var target:Vector2 = Player_link.position + Vector2(step) * float(G.Box_W) * 0.5
+	var tween:Tween = create_tween()
+	tween.tween_property(Player_link, "position", target, DOOR_STEP_SECONDS)
+	await tween.finished
+
+# The hero keeps his screen spot across the swap (so he never jumps), then
+# slides on the dark to the doorway of the new room: a doorway that opens east
+# drops him at the left edge of the room, so he crosses the screen visibly.
+func slide_hero_into_room(from_screen:Vector2) -> void:
+	if not is_instance_valid(Player_link):
+		return
+	var target:Vector2 = Player_link.position
+	Player_link.position = from_screen - Vector2(CAM_link.position)
+	var tween:Tween = create_tween()
+	tween.tween_property(Player_link, "position", target, DOOR_SLIDE_SECONDS)
+	await tween.finished
+
 # Walk through a doorway: rebuild the target room, put the hero on the
 # entry cell and let the guards sleep for a moment.
 func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false, side:String = "") -> void:
@@ -2205,6 +2251,13 @@ func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false, side:S
 	gameplay_active = false
 	save_lock = false
 	transition_lock = WORLD_TRANSITION_LOCK
+	# Where the hero stands on the screen now: he keeps that spot while the
+	# room is swapped, then slides to the doorway of the new room.
+	var slide_from:Vector2 = Vector2.ZERO
+	var sliding:bool = false
+	if not instant and is_instance_valid(Player_link) and is_instance_valid(CAM_link):
+		slide_from = Player_link.position + Vector2(CAM_link.position)
+		sliding = true
 	if not instant:
 		# The hero stays on the dark: the room fades under him, the swap
 		# happens while he is the only thing on screen.
@@ -2225,6 +2278,8 @@ func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false, side:S
 	room_exits = room_data.get("exits", [])
 	room_objects = room_data.get("objects", [])
 	rebuild_world_room(at, facing)
+	if sliding:
+		await slide_hero_into_room(slide_from)
 	# The cell the hero stands on is a door often enough (the way back sits
 	# on the landing cell): it stays quiet until he steps off.
 	door_entry_cell = at
@@ -2522,18 +2577,21 @@ func update_world_room_state() -> bool:
 	# Step off the cell the doorway dropped him on before any door may fire.
 	if cell != door_entry_cell:
 		door_entry_cell = Vector2i(-999, -999)
-	# Doorways: standing on the exit cell walks to the next room.
+	# Doorways: the hero has to walk his own centre over the edge the door
+	# opens to. Standing in the middle of the cell is not the way out - the
+	# way out is the edge, exactly like a NES room change.
 	if transition_lock > 0.0:
 		return false
 	for exit:Variant in room_exits:
 		if not exit is Dictionary:
 			continue
 		var doorway:Dictionary = exit
-		var exit_cell:Vector2i = WorldState_class.cell_from_array(doorway.get("cell", []), Vector2i(-1, -1))
-		if exit_cell != cell or cell == door_entry_cell:
+		if cell == door_entry_cell:
 			continue
 		var target:String = str(doorway.get("to", ""))
 		if target == "":
+			continue
+		if not hero_center_past_door(doorway, cell):
 			continue
 		var at:Vector2i = WorldState_class.cell_from_array(doorway.get("at", []), Vector2i(-1, -1))
 		var facing:int = 1
@@ -2544,9 +2602,74 @@ func update_world_room_state() -> bool:
 				facing = 1
 			_:
 				facing = Player_link.face_dir
-		enter_room(target, at, facing, false, str(doorway.get("side", "")))
+		cross_door(target, at, str(doorway.get("side", "")), facing)
 		return true
 	return false
+
+# The hero's own centre has to walk into the doorway and press on, the way a
+# NES room is left: the tile's far edge is the exit. A door in the outer column
+# cannot be walked past - the room ends there - so there the furthest his centre
+# can go (the middle of the tile) is the exit, and he still has to hold the
+# direction: dropping into a doorway never fires it.
+func hero_center_past_door(doorway:Dictionary, hero_cell:Vector2i) -> bool:
+	if not is_instance_valid(Player_link):
+		return false
+	var door_cell:Vector2i = WorldState_class.cell_from_array(doorway.get("cell", []), Vector2i(-1, -1))
+	if door_cell.x < 0 or door_cell.y < 0:
+		return false
+	var side:String = str(doorway.get("side", ""))
+	var centre:Vector2 = Player_link.position
+	var half:float = float(G.Box_hW)
+	match side:
+		"east":
+			if hero_cell.y != door_cell.y or Player_link.y_offset != 0:
+				return false
+			if G.FLAGS.RIGHT <= 0:
+				return false
+			return centre.x >= _door_edge(door_cell, side, half)
+		"west":
+			if hero_cell.y != door_cell.y or Player_link.y_offset != 0:
+				return false
+			if G.FLAGS.LEFT >= 0:
+				return false
+			return centre.x <= _door_edge(door_cell, side, half)
+		"south":
+			if hero_cell.x != door_cell.x or Player_link.x_offset != 0:
+				return false
+			if G.FLAGS.DOWN <= 0:
+				return false
+			return centre.y >= _door_edge(door_cell, side, half)
+		"north":
+			if hero_cell.x != door_cell.x or Player_link.x_offset != 0:
+				return false
+			if G.FLAGS.UP >= 0:
+				return false
+			return centre.y <= _door_edge(door_cell, side, half)
+	return false
+
+# The line the hero's centre has to reach: the far edge of the doorway tile,
+# or - when the room itself ends there - the middle of the tile, which is as
+# far as the room lets him walk.
+func _door_edge(door_cell:Vector2i, side:String, half:float) -> float:
+	var box:float = float(G.Box_W)
+	match side:
+		"east":
+			if cell_is_free_for_hero(Vector2i(door_cell.x + 1, door_cell.y)):
+				return float((door_cell.x + 1) * G.Box_W)
+			return float(door_cell.x * G.Box_W) + half
+		"west":
+			if cell_is_free_for_hero(Vector2i(door_cell.x - 1, door_cell.y)):
+				return float(door_cell.x * G.Box_W)
+			return float(door_cell.x * G.Box_W) + half
+		"south":
+			if cell_is_free_for_hero(Vector2i(door_cell.x, door_cell.y + 1)):
+				return float((door_cell.y + 1) * G.Box_W)
+			return float(door_cell.y * G.Box_W) + half
+		"north":
+			if cell_is_free_for_hero(Vector2i(door_cell.x, door_cell.y - 1)):
+				return float(door_cell.y * G.Box_W)
+			return float(door_cell.y * G.Box_W) + half
+	return float(door_cell.x * G.Box_W) + half
 
 # Rooms without a map cell (old files, quick tests) go into a single row so
 # the map still has something to draw.
