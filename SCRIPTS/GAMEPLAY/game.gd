@@ -2257,7 +2257,7 @@ func hero_step_through(side:String) -> void:
 # The hero keeps his screen spot across the swap (so he never jumps), then
 # slides on the dark to the doorway of the new room: a doorway that opens east
 # drops him at the left edge of the room, so he crosses the screen visibly.
-func slide_hero_into_room(from_screen:Vector2) -> void:
+func slide_hero_into_room(from_screen:Vector2, at:Vector2i, facing:int) -> void:
 	if not is_instance_valid(Player_link):
 		return
 	var target:Vector2 = Player_link.position
@@ -2265,6 +2265,9 @@ func slide_hero_into_room(from_screen:Vector2) -> void:
 	var tween:Tween = create_tween()
 	tween.tween_property(Player_link, "position", target, DOOR_SLIDE_SECONDS)
 	await tween.finished
+	# The last pixel matters: he has to stand in the middle of the doorway,
+	# with the body inside its tile, not a cell further in.
+	place_hero(at, facing)
 
 # Walk through a doorway: rebuild the target room, put the hero on the
 # entry cell and let the guards sleep for a moment.
@@ -2305,7 +2308,7 @@ func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false, side:S
 	room_objects = room_data.get("objects", [])
 	rebuild_world_room(at, facing)
 	if sliding:
-		await slide_hero_into_room(slide_from)
+		await slide_hero_into_room(slide_from, at, facing)
 	# The cell the hero stands on is a door often enough (the way back sits
 	# on the landing cell): it stays quiet until he steps off.
 	door_entry_cell = at
@@ -2366,7 +2369,7 @@ func install_world_room_data(data:Dictionary) -> bool:
 
 func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
 	# The marker leaves the board: the world says where the hero stands.
-	clear_hero_marker(room_data)
+	var marker:Vector2i = clear_hero_marker(room_data)
 	if is_instance_valid(sparkles):
 		sparkles.clear_sparks()
 	for counter:Hole_delay_counter_class in HOLES_ARR:
@@ -2408,9 +2411,12 @@ func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
 	exit_reveal_index = 0
 	exit_reveal_timer = 0.0
 	Init_Stage()
-	# A world room needs no hero marker of its own: the doorway says where
-	# the hero stands. The marker is only read when the world starts.
-	var entry:Vector2i = safe_hero_cell(at_cell)
+	# The doorway says where the hero stands. If that cell is gone (a room was
+	# redrawn, an old start was stored), the marker the author drew is the next
+	# best answer, and only then the first free cell from the bottom.
+	var entry:Vector2i = at_cell
+	if not cell_is_free_for_hero(entry):
+		entry = marker if marker.x >= 0 else safe_hero_cell(at_cell)
 	if not is_instance_valid(Player_link):
 		create_Player_Character(entry, false)
 	place_hero(entry, facing)
