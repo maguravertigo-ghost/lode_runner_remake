@@ -53,6 +53,10 @@ var room_exits:Array = []
 # The last door cell that was looked at without a transition, so the console
 # tells the author what the door thinks instead of just doing nothing.
 var door_probe_cell:Vector2i = Vector2i(-999, -999)
+# After a doorway the direction held during the walk is let go once, so the
+# hero never bounces straight back. From then on any door may fire at once -
+# pressing back walks him back into the room he came from.
+var door_armed:bool = true
 # The cell the hero was just dropped on: it may be a door (the way back),
 # and it must not fire until he steps off it.
 var door_entry_cell:Vector2i = Vector2i(-999, -999)
@@ -64,6 +68,11 @@ var room_sockets:Array[Dictionary] = []
 var save_cell:Vector2i = Vector2i(-1, -1)
 # Weapon pickups of the room: cell, weapon id and the marker node.
 var room_weapon_items:Array = []
+var item_window:ItemWindow_class = null
+# The freeze gun is a panic button, not a hose: one charge, then a long
+# recharge that starts ticking the moment the charge is spent.
+var freeze_charges:int = 0
+var freeze_recharge:float = 0.0
 var save_lock:bool = false
 var entry_grace:float = 0.0
 var transition_lock:float = 0.0
@@ -90,6 +99,8 @@ var special_tint:SpecialTint_class = null
 # lands. The list holds the cells of the blocks that are still on their way.
 var falling_blocks:Array = []
 const BLOCK_FALL_SECONDS:float = 0.07
+const FREEZE_CHARGES_MAX:int = 1
+const FREEZE_RECHARGE_SECONDS:float = 8.0
 # The held beam of a ray gun and the block it is dragging right now.
 var beam_node:PullBeam_class = null
 var block_glide:BlockGlide_class = null
@@ -333,6 +344,12 @@ func _ready() -> void:
 	world_pause.weapon_chosen.connect(on_world_pause_weapon)
 	world_pause.exit_requested.connect(on_world_pause_exit)
 	world_pause.hide()
+	# The pickup window lives above the pause screen: a found gun has to be
+	# acknowledged before anything else.
+	item_window = ItemWindow_class.new()
+	item_window.name = "ItemWindow"
+	Game_Window.add_child(item_window)
+	item_window.closed.connect(on_item_window_closed)
 	music.play_menu()
 
 func _process(delta: float) -> void:
@@ -340,6 +357,7 @@ func _process(delta: float) -> void:
 		pause_input_lock -= delta
 	if world_mode and gameplay_active:
 		update_world_timers(delta)
+		update_weapon_charges(delta)
 	if not gameplay_active:
 		return
 	if check_hero_bot_collision():
@@ -399,6 +417,9 @@ func check_hero_bot_collision() -> bool:
 	if world_mode and entry_grace > 0.0:
 		return false
 	for bot:Bot_class in BOTS_ARR:
+		# A blinking ghost is not there to be hit: the hero walks through him.
+		if bot.ice_seconds > 0.0:
+			continue
 		if hero_hits_bot(Player_link, bot):
 			begin_hero_death()
 			return true
@@ -1979,6 +2000,18 @@ func open_world_pause() -> void:
 	music.pause_all_sfx()
 	world_pause.open(world, world_map_rooms)
 
+# The window is dismissed: the room runs again, unless the pause screen is up.
+## The room stops while the window is up: the hero has just found something.
+func show_item_window(weapon_id:String) -> void:
+	if not is_instance_valid(item_window):
+		return
+	gameplay_active = false
+	item_window.open_item(weapon_id)
+
+func on_item_window_closed() -> void:
+	if world_mode and not world_pause.visible:
+		gameplay_active = true
+
 func on_world_pause_resume() -> void:
 	if is_instance_valid(world_pause):
 		world_pause.hide()
@@ -2336,12 +2369,32 @@ func block_can_slide(cell:Vector2i, to_cell:Vector2i) -> bool:
 func update_block_glide() -> void:
 	if not is_instance_valid(block_glide):
 		return
-	if is_instance_valid(beam_node):
+	# The block moves only under the beam: no beam, no travel.
+	var dragging:bool = is_instance_valid(beam_node)
+	block_glide.dragging = dragging
+	if dragging:
 		beam_node.forced_hit = true
 		beam_node.forced_point = block_glide.near_edge(beam_node.direction)
-	if not block_glide.finished:
+	if block_glide.cancelled:
+		cancel_block_glide()
 		return
-	finish_block_glide()
+	if block_glide.finished:
+		finish_block_glide()
+
+# Let go too early: the block returns to the cell it started from, untouched.
+func cancel_block_glide() -> void:
+	if not is_instance_valid(block_glide):
+		return
+	var from_cell:Vector2i = glide_block_cell
+	var tile:int = block_glide.tile
+	var was_special:bool = block_glide.special
+	block_glide.queue_free()
+	block_glide = null
+	glide_block_cell = Vector2i(-1, -1)
+	Stage_TILES.set_cell(from_cell + room_origin, 0, Vector2i(tile, 0))
+	if was_special:
+		special_cells[from_cell] = true
+		refresh_special_tint()
 
 func finish_block_glide() -> void:
 	var from_cell:Vector2i = glide_block_cell
@@ -2373,6 +2426,20 @@ func finish_block_glide() -> void:
 		refresh_special_tint()
 		# Dragged over a gap, the block now has nothing under it and falls.
 		start_block_fall(to_cell)
+
+## The door gun's bullet does not stop at a special block: the block is
+## dissolved, the way its gun opens ways. The tint and the cell go with it.
+func dissolve_special_block(cell:Vector2i) -> void:
+	if not cell_is_special(cell):
+		return
+	if cell.x < 0 or cell.y < 0 or cell.x >= G.Columns or cell.y >= G.Rows:
+		return
+	GRID[cell.y][cell.x] = G.EMPTY_CELL
+	PATH_GRID[cell.y][cell.x] = G.EMPTY_CELL
+	Stage_TILES.erase_cell(cell + room_origin)
+	special_cells.erase(cell)
+	refresh_special_tint()
+	music.play_sfx("floor_shoot", 2)
 
 func cell_is_special(cell:Vector2i) -> bool:
 	return special_cells.has(cell)
@@ -2584,6 +2651,9 @@ func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false, side:S
 	door_entry_cell = at
 	if is_instance_valid(Player_link):
 		door_entry_cell = Vector2i(Player_link.xi, Player_link.yi)
+	# The doorway he came out of is not a trap: one release, then he may walk
+	# straight back the way he came.
+	door_armed = false
 	# A doorway of the ladder kind drops the hero on the rung, holding it,
 	# instead of standing on it like on a floor.
 	grab_entry_ladder(side)
@@ -2701,6 +2771,10 @@ func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
 	# The special blocks come after the markers so their tint sits under them
 	# but over the tiles of the fresh room.
 	build_special_cells(room_data)
+	# Standing on a save point is not a reason to save: the hero has just
+	# arrived (often exactly from the save itself). The point only wakes when
+	# he steps off it and comes back.
+	save_lock = true
 	PATH_GRID.clear()
 	for row:PackedInt32Array in GRID:
 		PATH_GRID.append(row.duplicate())
@@ -2837,12 +2911,19 @@ func build_world_objects() -> void:
 		var cell:Vector2i = WorldState_class.cell_from_array(entry.get("cell", []), Vector2i(-1, -1))
 		if cell.x < 0 or cell.y < 0:
 			continue
+		# A gun lies on an altar: light, sparks and a spinning diamond in the
+		# colour of the gun, not a plain placeholder cross.
+		if kind == "weapon":
+			var pedestal:WeaponPedestal_class = WeaponPedestal_class.new()
+			pedestal.weapon = str(entry.get("weapon", ""))
+			pedestal.position = get_position_from_GRID_indexes(cell)
+			level_objects.add_child(pedestal)
+			world_markers.append(pedestal)
+			room_weapon_items.append({"cell": cell, "weapon": pedestal.weapon, "node": pedestal})
+			continue
 		var marker:WorldMarker_class = WorldMarker_class.new()
 		marker.kind = kind
 		marker.colour = str(entry.get("color", ""))
-		# A weapon item keeps its gun id where the other markers keep a colour.
-		if kind == "weapon":
-			marker.colour = str(entry.get("weapon", ""))
 		marker.position = get_position_from_GRID_indexes(cell)
 		level_objects.add_child(marker)
 		world_markers.append(marker)
@@ -2850,8 +2931,6 @@ func build_world_objects() -> void:
 			"save":
 				if save_cell == Vector2i(-1, -1):
 					save_cell = cell
-			"weapon":
-				room_weapon_items.append({"cell": cell, "weapon": marker.colour, "node": marker})
 			"crystal":
 				room_crystals.append({"cell": cell, "color": marker.colour, "node": marker})
 			"socket":
@@ -2919,6 +2998,27 @@ func open_socket_cells(cells:Array) -> void:
 		PATH_GRID[cell.y][cell.x] = G.EMPTY_CELL
 		Stage_TILES.erase_cell(cell + room_origin)
 
+func update_weapon_charges(delta:float) -> void:
+	if freeze_charges >= FREEZE_CHARGES_MAX:
+		return
+	freeze_recharge = maxf(freeze_recharge - delta, 0.0)
+	if freeze_recharge <= 0.0:
+		freeze_charges = FREEZE_CHARGES_MAX
+
+## A gun may say no before the trigger is pulled: the freeze gun is out of
+## charges, the rest always shoot.
+func can_fire_weapon(weapon:String) -> bool:
+	if weapon == Weapons_class.FREEZE:
+		return freeze_charges > 0
+	return true
+
+func spend_weapon_shot(weapon:String) -> void:
+	if weapon != Weapons_class.FREEZE:
+		return
+	freeze_charges = maxi(freeze_charges - 1, 0)
+	if freeze_recharge <= 0.0:
+		freeze_recharge = FREEZE_RECHARGE_SECONDS
+
 func update_world_timers(delta:float) -> void:
 	entry_grace = maxf(entry_grace - delta, 0.0)
 	transition_lock = maxf(transition_lock - delta, 0.0)
@@ -2977,19 +3077,31 @@ func update_world_room_state() -> bool:
 			world.add_weapon(weapon_id)
 			var item_node:Variant = item.node
 			if item_node is Node2D and is_instance_valid(item_node):
-				(item_node as Node2D).queue_free()
+				# The altar dims down and takes itself away; nothing pops.
+				if item_node.has_method("take"):
+					item_node.take()
+				else:
+					(item_node as Node2D).queue_free()
 			room_weapon_items.remove_at(index)
 			music.play_sfx("get_gold", 0)
 			update_world_hud()
 			world_log("weapon " + weapon_id)
+			show_item_window(weapon_id)
 			return true
 		# Save point under the feet: the window freezes the room.
 		if not save_lock and transition_lock <= 0.0 and save_cell == cell:
 			open_world_save_prompt()
 			return true
-	# Step off the cell the doorway dropped him on before any door may fire.
+	# Step off the cell the doorway dropped him on: the direction he used has
+	# to be released once, then the doors are live again.
 	if cell != door_entry_cell:
 		door_entry_cell = Vector2i(-999, -999)
+		door_armed = true
+	# The latch: let go of every direction once after a doorway.
+	if not door_armed:
+		var holding:bool = G.FLAGS.LEFT != 0 or G.FLAGS.RIGHT != 0 or G.FLAGS.UP != 0 or G.FLAGS.DOWN != 0
+		if not holding or cell != door_entry_cell:
+			door_armed = true
 	# Doorways: the hero has to walk his own centre over the edge the door
 	# opens to. Standing in the middle of the cell is not the way out - the
 	# way out is the edge, exactly like a NES room change.
@@ -2999,7 +3111,7 @@ func update_world_room_state() -> bool:
 		if not exit is Dictionary:
 			continue
 		var doorway:Dictionary = exit
-		if cell == door_entry_cell:
+		if not door_armed:
 			continue
 		var door_cell:Vector2i = WorldState_class.cell_from_array(doorway.get("cell", []), Vector2i(-1, -1))
 		# The hero may stand one cell past the doorway when it is a ladder that

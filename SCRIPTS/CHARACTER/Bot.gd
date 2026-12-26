@@ -50,6 +50,12 @@ var frozen_wait_pos:Vector2 = Vector2(-1, -1)
 # The timer only counts down, so a second bullet simply keeps him cold.
 var ice_seconds:float = 0.0
 const ICE_COLOUR:Color = Color(0.62, 0.86, 1.0)
+# Ghost freeze: the guard blinks 0 -> 0.75 -> 0 -> 1.0 and stays on one frame
+# the whole time. While he is below full alpha the hero walks straight through.
+const ICE_ALPHAS:Array[float] = [0.0, 0.75, 0.0, 1.0]
+const ICE_BLINK_SECONDS:float = 0.13
+var ice_index:int = 0
+var ice_phase:float = 0.0
 # A reversal is a continuous slide back to the cell centre: the body has to
 # leave the contested cell before it decides again, otherwise two guards
 # bounce into each other over and over (the "glued pair" look).
@@ -518,13 +524,27 @@ func _ready() -> void:
 	if is_instance_valid(G.GAME):
 		asleep = G.GAME.world_mode
 
-## The freeze gun caught this guard: hold him in place for a few seconds.
+## The freeze gun caught this guard: the frame he was on is kept and he
+## turns into a ghost that blinks out of existence for a few seconds.
 func freeze_for(seconds:float) -> void:
 	ice_seconds = maxf(ice_seconds, seconds)
 	if ANIM.anim_speed > 0:
 		ANIM.pause()
+	ice_phase = 0.0
+	ice_index = 0
+	_set_ice_alpha(ICE_ALPHAS[0])
+
+func _set_ice_alpha(value:float) -> void:
 	if Body != null:
-		Body.modulate = ICE_COLOUR
+		Body.modulate = Color(ICE_COLOUR.r, ICE_COLOUR.g, ICE_COLOUR.b, value)
+
+## The blink itself: a slow four-step cycle, the same rhythm a ghost would use.
+func update_ice(delta:float) -> void:
+	ice_phase += delta
+	if ice_phase >= ICE_BLINK_SECONDS:
+		ice_phase = 0.0
+		ice_index = (ice_index + 1) % ICE_ALPHAS.size()
+		_set_ice_alpha(ICE_ALPHAS[ice_index])
 
 func thaw() -> void:
 	if ice_seconds <= 0.0:
@@ -538,12 +558,13 @@ func thaw() -> void:
 func _process(delta: float) -> void:
 	if not G.GAME.gameplay_active:
 		return
-	# Frozen: nothing moves, not even the pose.
+	# Frozen: nothing moves, not even the pose. Only the alpha blinks.
 	if ice_seconds > 0.0:
 		ice_seconds -= delta
 		if ice_seconds <= 0.0:
 			thaw()
 		else:
+			update_ice(delta)
 			return
 	if asleep and not world_wake():
 		return

@@ -273,9 +273,13 @@ func start_gun_shot(shoot_dir:int) -> bool:
 		return false
 	if not is_instance_valid(G.GAME) or not G.GAME.world_mode:
 		return false
+	if not G.GAME.can_fire_weapon(weapon):
+		# A gun out of charges does not even flinch.
+		return false
 	face_dir = shoot_dir
 	Body.scale.x = -face_dir
 	G.GAME.fire_bullet(weapon, muzzle_point(shoot_dir), shoot_dir)
+	G.GAME.spend_weapon_shot(weapon)
 	G.GAME.music.play_sfx("floor_shoot", 2)
 	shot_cell = Vector2i(-1, -1)
 	TEMP_STATE = state

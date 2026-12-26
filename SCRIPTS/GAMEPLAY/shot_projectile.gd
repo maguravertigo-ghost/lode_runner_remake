@@ -64,7 +64,12 @@ func _resolve_hit() -> bool:
 		queue_free()
 		return true
 	if G.GAME.GRID[cell.y][cell.x] >= G.Tile.BRICKS:
-		# The door gun opens a way through a brick wall; concrete stops it.
+		# The door gun dissolves a special block right away, and opens a way
+		# through a brick wall; plain concrete stops everything.
+		if weapon == Weapons_class.DOOR and G.GAME.cell_is_special(cell):
+			G.GAME.dissolve_special_block(cell)
+			queue_free()
+			return true
 		if weapon == Weapons_class.DOOR:
 			G.GAME.break_wall_cell(cell)
 		queue_free()

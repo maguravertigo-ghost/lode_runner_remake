@@ -43,8 +43,20 @@ const COLOURS:Dictionary = {
 	DOOR: Color(0.85, 0.55, 1.0),
 }
 
+# What the pickup window tells about each gun, in plain lowercase words.
+const DESCRIPTIONS:Dictionary = {
+	DISINTEGRATOR: "the gun you start with. digs the brick under the cell in front of you.",
+	FREEZE: "a bullet turns a guard into a ghost for a few seconds. walk through him while he blinks - the way through a corridor that has none. one charge, then a long recharge.",
+	MAGNETIC: "hold the shot button: the beam drags a special block towards you, one cell at a time. the block drops into the gap and becomes a bridge.",
+	PUSHING: "hold the shot button: the beam pushes a special block away from you, one cell at a time.",
+	DOOR: "a bullet dissolves a special block and breaks a brick wall open - a way through.",
+}
+
 ## How long a guard stays frozen in place, in seconds.
 const FREEZE_SECONDS:float = 3.0
+
+static func describe(weapon:String) -> String:
+	return str(DESCRIPTIONS.get(weapon, DESCRIPTIONS[DISINTEGRATOR]))
 
 static func name_of(weapon:String) -> String:
 	return str(NAMES.get(weapon, NAMES[DISINTEGRATOR]))

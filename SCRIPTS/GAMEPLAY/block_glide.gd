@@ -17,6 +17,9 @@ var tile:int = 5
 var special:bool = false
 var progress:float = 0.0
 var finished:bool = false
+# The block travels only while the beam holds it: let go and it slides back.
+var dragging:bool = false
+var cancelled:bool = false
 var texture:Texture2D = null
 var region:Rect2 = Rect2()
 
@@ -42,11 +45,18 @@ func setup(from:Vector2i, to:Vector2i, tile_value:int, is_special:bool) -> void:
 
 func _process(delta:float) -> void:
 	# Paused or turning a doorway: the block holds its place.
-	if finished or (is_instance_valid(G.GAME) and not G.GAME.gameplay_active):
+	if finished or cancelled or (is_instance_valid(G.GAME) and not G.GAME.gameplay_active):
 		return
-	progress = minf(progress + delta / SLIDE_SECONDS, 1.0)
-	if progress >= 1.0:
-		finished = true
+	var step:float = delta / SLIDE_SECONDS
+	if dragging:
+		progress = minf(progress + step, 1.0)
+		if progress >= 1.0:
+			finished = true
+	else:
+		# No beam, no dragging: the block goes back to where it started.
+		progress = maxf(progress - step, 0.0)
+		if progress <= 0.0:
+			cancelled = true
 	queue_redraw()
 
 # Where the block is right now, in room pixels (its top left corner).
