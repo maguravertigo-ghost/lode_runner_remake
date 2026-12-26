@@ -7,6 +7,9 @@ var GOLD_collected:int = 0
 var shot_delay_MAX:int = 10
 var shot_delay:int = 0
 var shot_ready:bool = true
+# What the hero carries. The disintegrator digs the floor; every other gun
+# changes the frames and what a shot does (see Weapons_class).
+var weapon:String = Weapons_class.DISINTEGRATOR
 
 var after_shot_delay_MAX:int = 14
 var after_shot_delay:int = 0
@@ -59,6 +62,17 @@ func _process(delta: float) -> void:
 		shot_delay = maxi(shot_delay - 1, 0)
 		if shot_delay == 0:
 			shot_ready = true
+
+	# A beam gun works while its button stays down: the game draws the ray and
+	# moves the block, the hero only turns towards it.
+	if Weapons_class.is_ray(weapon):
+		var beam_dir:int = G.FLAGS.ACTION_LEFT + G.FLAGS.ACTION_RIGHT
+		if beam_dir != 0 and state != STATE_FALLING and state != STATE_DIE:
+			face_dir = beam_dir
+			Body.scale.x = -face_dir
+			G.GAME.set_beam(weapon, beam_dir)
+		else:
+			G.GAME.clear_beam()
 
 	if state != STATE_FALLING:
 		var shoot_dir:int = G.FLAGS.ACTION_LEFT + G.FLAGS.ACTION_RIGHT
@@ -171,7 +185,17 @@ func ladder_shot_supported() -> bool:
 	# and also inside the ladder, above another rung.
 	return below == G.Tile.LADDER
 
+## Take a weapon in hand: the pose set follows, and so does what a shot does.
+func set_weapon(id:String) -> void:
+	weapon = id if Weapons_class.is_known(id) else Weapons_class.DISINTEGRATOR
+	use_gun_frames(Weapons_class.changes_frames(weapon))
+
 func try_start_shot(shoot_dir:int) -> bool:
+	# A beam gun is held, not fired: the game owns its ray (see set_beam).
+	if Weapons_class.is_ray(weapon):
+		return false
+	if weapon != Weapons_class.DISINTEGRATOR:
+		return start_bullet_shot(shoot_dir)
 	var ladder_shot:bool = state == STATE_WALK_LADDER or (current_cell == G.Tile.LADDER and state == STATE_IDLE)
 	# Hanging on a tube, the hero digs from the bar's edge like on a floor.
 	var tube_shot:bool = state == STATE_WALK_TUBE or (current_cell == G.Tile.TUBE and state == STATE_IDLE)
@@ -217,6 +241,26 @@ func try_start_shot(shoot_dir:int) -> bool:
 		ANIM.switch(_walk_ladder)
 		ANIM.pause()
 		ANIM.frame = 1
+	return true
+
+## A gun that fires bullets: the same stand-still shot, but the sprite is the
+## shoot pose of the gun set and the bullet flies on its own.
+func start_bullet_shot(shoot_dir:int) -> bool:
+	if state != STATE_IDLE and state != STATE_WALK_FLOOR and state != STATE_WALK_LADDER and state != STATE_WALK_TUBE:
+		return false
+	if not is_instance_valid(G.GAME) or not G.GAME.world_mode:
+		return false
+	face_dir = shoot_dir
+	Body.scale.x = -face_dir
+	G.GAME.fire_bullet(weapon, Vector2i(xi, yi), shoot_dir)
+	G.GAME.music.play_sfx("floor_shoot", 2)
+	shot_cell = Vector2i(-1, -1)
+	TEMP_STATE = state
+	x_dir = 0
+	y_dir = 0
+	shot_ready = false
+	after_shot_delay = after_shot_delay_MAX
+	enter_state(STATE_SHOOT)
 	return true
 
 func process_shot(delta:float) -> void:

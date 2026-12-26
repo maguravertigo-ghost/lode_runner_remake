@@ -59,6 +59,8 @@ var world_markers:Array[Node2D] = []
 var room_crystals:Array[Dictionary] = []
 var room_sockets:Array[Dictionary] = []
 var save_cell:Vector2i = Vector2i(-1, -1)
+# Weapon pickups of the room: cell, weapon id and the marker node.
+var room_weapon_items:Array = []
 var save_lock:bool = false
 var entry_grace:float = 0.0
 var transition_lock:float = 0.0
@@ -78,6 +80,8 @@ var flow_busy:bool = false
 
 var LEVEL:int = 1
 var room_origin:Vector2i = Vector2i.ZERO # TileMap coordinates of the upper-left wall
+# The ray of the magnetic and pushing guns lives while the button is held.
+var pull_beam:PullBeam_class = null
 var room_size:Vector2i = Vector2i.ZERO
 # Row 0 is the hidden headroom above the visible room (TileMap y = -1).
 var visible_top_row:int = 1
@@ -314,6 +318,7 @@ func _ready() -> void:
 	world_pause.resume_requested.connect(on_world_pause_resume)
 	world_pause.options_requested.connect(on_world_pause_options)
 	world_pause.editor_requested.connect(on_world_pause_editor)
+	world_pause.weapon_chosen.connect(on_world_pause_weapon)
 	world_pause.exit_requested.connect(on_world_pause_exit)
 	world_pause.hide()
 	music.play_menu()
@@ -1974,6 +1979,17 @@ func on_world_pause_options() -> void:
 	if is_instance_valid(options_menu):
 		options_menu.open()
 
+# INVENTORY -> a gun is taken in hand: the hero's frames and his next shot
+# both follow it, and the screen redraws itself.
+func on_world_pause_weapon(id:String) -> void:
+	if world == null or not world.equip(id):
+		return
+	clear_beam()
+	apply_hero_weapon()
+	update_world_hud()
+	if is_instance_valid(world_pause):
+		world_pause.refresh()
+
 # SETTINGS -> BACK TO EDITOR: the row only exists for a sandbox run started
 # from the room editor, and it is the quick way back to what was being drawn.
 func on_world_pause_editor() -> void:
@@ -2226,6 +2242,75 @@ func door_landing_cell(at:Vector2i, side:String, from_room:String) -> Vector2i:
 			return cell
 	return at
 
+# ---------------------------------------------------------------- weapons
+
+## A bullet leaves the hero's cell and flies on its own (see
+## ShotProjectile_class). One shot costs one bullet: a gun that needs a faster
+## rate simply pulls the trigger again.
+func fire_bullet(weapon:String, from_cell:Vector2i, direction:int) -> void:
+	if not is_instance_valid(level_objects):
+		return
+	var bullet:ShotProjectile_class = ShotProjectile_class.new()
+	bullet.weapon = weapon
+	bullet.direction = Vector2i(direction, 0)
+	bullet.position = Vector2(from_cell) * float(G.Box_W) + Vector2(G.Box_hW, G.Box_hW)
+	level_objects.add_child(bullet)
+
+## The beam of a ray gun: the same node is kept and re-aimed while the button
+## stays down, and hidden the moment it is released.
+func set_beam(weapon:String, direction:int) -> void:
+	if not is_instance_valid(level_objects):
+		return
+	if not is_instance_valid(pull_beam):
+		pull_beam = PullBeam_class.new()
+		level_objects.add_child(pull_beam)
+	pull_beam.setup(weapon, Vector2i(direction, 0))
+	pull_beam.show()
+	pull_beam.set_process(true)
+
+func clear_beam() -> void:
+	if is_instance_valid(pull_beam):
+		pull_beam.hide()
+
+## The door gun broke a brick of a wall: the cell becomes air on both pages,
+## so the whole room agrees the way is open.
+func break_wall_cell(cell:Vector2i) -> void:
+	if cell.x < 0 or cell.y < 0 or cell.x >= G.Columns or cell.y >= G.Rows:
+		return
+	if GRID[cell.y][cell.x] != G.Tile.BRICKS:
+		return
+	# The frame of the room is not a wall to break: a hole there would lead
+	# nowhere. Only the bricks inside the frame open.
+	if cell.x <= 0 or cell.y <= 0 or cell.x >= G.Columns - 1 or cell.y >= G.Rows - 1:
+		return
+	GRID[cell.y][cell.x] = G.EMPTY_CELL
+	PATH_GRID[cell.y][cell.x] = G.EMPTY_CELL
+	Stage_TILES.erase_cell(cell + room_origin)
+	music.play_sfx("floor_shoot", 2)
+
+## A concrete block of the room is shoved one cell by a beam gun. Both grids
+## and the tile layer follow, so the block never exists in one of them only.
+func move_wall_cell(from_cell:Vector2i, to_cell:Vector2i) -> bool:
+	if from_cell.x < 0 or from_cell.y < 0 or from_cell.x >= G.Columns or from_cell.y >= G.Rows:
+		return false
+	if to_cell.x < 0 or to_cell.y < 0 or to_cell.x >= G.Columns or to_cell.y >= G.Rows:
+		return false
+	var tile:int = GRID[from_cell.y][from_cell.x]
+	if tile != G.Tile.BRICKS and tile != G.Tile.SOLID:
+		return false
+	if GRID[to_cell.y][to_cell.x] >= G.Tile.BRICKS:
+		return false
+	# The hero is a body: a block never lands on him.
+	if is_instance_valid(Player_link) and Player_link.xi == to_cell.x and Player_link.yi == to_cell.y:
+		return false
+	GRID[from_cell.y][from_cell.x] = G.EMPTY_CELL
+	PATH_GRID[from_cell.y][from_cell.x] = G.EMPTY_CELL
+	GRID[to_cell.y][to_cell.x] = tile
+	PATH_GRID[to_cell.y][to_cell.x] = tile
+	Stage_TILES.erase_cell(from_cell + room_origin)
+	Stage_TILES.set_cell(to_cell + room_origin, 0, Vector2i(tile, 0))
+	return true
+
 # The doorway as one uncontrollable movement: a last step over the edge, the
 # room darkens under the hero, the swap happens on the dark while he slides to
 # his new doorway, the dark lifts. Nothing here can be cancelled half way -
@@ -2370,6 +2455,7 @@ func install_world_room_data(data:Dictionary) -> bool:
 func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
 	# The marker leaves the board: the world says where the hero stands.
 	var marker:Vector2i = clear_hero_marker(room_data)
+	pull_beam = null
 	if is_instance_valid(sparkles):
 		sparkles.clear_sparks()
 	for counter:Hole_delay_counter_class in HOLES_ARR:
@@ -2420,6 +2506,7 @@ func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
 	if not is_instance_valid(Player_link):
 		create_Player_Character(entry, false)
 	place_hero(entry, facing)
+	apply_hero_weapon()
 	apply_world_gold_state()
 	build_world_objects()
 	PATH_GRID.clear()
@@ -2526,6 +2613,12 @@ func apply_world_gold_state() -> void:
 		GOLD_TOTAL = maxi(GOLD_TOTAL - 1, 0)
 		pile.queue_free()
 
+# The hero carries what the world says he carries.
+func apply_hero_weapon() -> void:
+	if not is_instance_valid(Player_link) or world == null:
+		return
+	Player_link.set_weapon(world.weapon)
+
 func clear_world_markers() -> void:
 	for marker:Node2D in world_markers:
 		if is_instance_valid(marker):
@@ -2539,6 +2632,7 @@ func clear_world_markers() -> void:
 # the real sprites land.
 func build_world_objects() -> void:
 	save_cell = Vector2i(-1, -1)
+	room_weapon_items.clear()
 	for object:Variant in room_objects:
 		if not object is Dictionary:
 			continue
@@ -2550,6 +2644,9 @@ func build_world_objects() -> void:
 		var marker:WorldMarker_class = WorldMarker_class.new()
 		marker.kind = kind
 		marker.colour = str(entry.get("color", ""))
+		# A weapon item keeps its gun id where the other markers keep a colour.
+		if kind == "weapon":
+			marker.colour = str(entry.get("weapon", ""))
 		marker.position = get_position_from_GRID_indexes(cell)
 		level_objects.add_child(marker)
 		world_markers.append(marker)
@@ -2557,6 +2654,8 @@ func build_world_objects() -> void:
 			"save":
 				if save_cell == Vector2i(-1, -1):
 					save_cell = cell
+			"weapon":
+				room_weapon_items.append({"cell": cell, "weapon": marker.colour, "node": marker})
 			"crystal":
 				room_crystals.append({"cell": cell, "color": marker.colour, "node": marker})
 			"socket":
@@ -2627,6 +2726,25 @@ func update_world_room_state() -> bool:
 			music.play_sfx("get_gold")
 			update_world_hud()
 			break
+		# A weapon lying in the room: taken like gold, kept only from a save.
+		for index:int in range(room_weapon_items.size() - 1, -1, -1):
+			var item:Dictionary = room_weapon_items[index]
+			if item.cell != cell or world == null:
+				continue
+			var weapon_id:String = str(item.weapon)
+			if world.has_weapon(weapon_id):
+				continue
+			world.add_weapon(weapon_id)
+			world.equip(weapon_id)
+			apply_hero_weapon()
+			var item_node:Variant = item.node
+			if item_node is Node2D and is_instance_valid(item_node):
+				(item_node as Node2D).queue_free()
+			room_weapon_items.remove_at(index)
+			music.play_sfx("get_gold", 0)
+			update_world_hud()
+			world_log("weapon " + weapon_id)
+			return true
 		# Save point under the feet: the window freezes the room.
 		if not save_lock and transition_lock <= 0.0 and save_cell == cell:
 			open_world_save_prompt()

@@ -83,7 +83,9 @@ const DOOR_ERASE_SLOT:int = 14
 # A save point is an object, not a tile: the brush puts the checkpoint of
 # the room down, and the world map turns that room yellow by itself.
 const SAVE_SLOT:int = 15
-const PICKER_SLOTS:int = 16
+# Weapon pickups close the palette: one slot per gun the hero can find.
+const WEAPON_SLOT:int = 16
+const PICKER_SLOTS:int = 20
 # The palette table: at most this many icons per row, and the panel keeps this
 # much room free on each side of the viewport.
 const PICKER_COLUMNS:int = 8
@@ -327,6 +329,8 @@ func _refresh() -> void:
 			hint_label.set_text("%s\nmap %d,%d" % [room_here, map_cell.x, map_cell.y], HINT_COLOR)
 	elif win == Win.EDITOR and editing_world:
 		hint_label.set_text("doors %d   save room to keep them" % _exits_of(data).size(), HINT_COLOR)
+	elif editing_world and tile_index >= WEAPON_SLOT:
+		hint_label.set_text("weapon item   shot: place / take", HINT_COLOR)
 	elif editing_world and tile_index == SAVE_SLOT:
 		hint_label.set_text("save point   shot: place / take", HINT_COLOR)
 	elif editing_world and tile_index >= DOOR_SLOT:
@@ -823,6 +827,11 @@ func _draw_world_objects() -> void:
 			continue
 		var top_left:Vector2 = Vector2((cell.x + cell_offset) * box, (cell.y + cell_offset) * box) + Vector2(cam.position)
 		match str(entry.get("type", "")):
+			"weapon":
+				var weapon_colour:Color = Weapons_class.colour_of(str(entry.get("weapon", "")))
+				var weapon_inset:float = box * 0.2
+				draw_rect(Rect2(top_left + Vector2(weapon_inset, weapon_inset), Vector2(box - 2.0 * weapon_inset, box - 2.0 * weapon_inset)), weapon_colour, false, 1.0)
+				draw_rect(Rect2(top_left + Vector2(box * 0.4, box * 0.4), Vector2(box * 0.2, box * 0.2)), weapon_colour, true)
 			"save":
 				var inset:float = box * 0.2
 				draw_rect(Rect2(top_left + Vector2(inset, inset), Vector2(box - 2.0 * inset, box - 2.0 * inset)), SAVE_COLOR, false, 1.0)
@@ -980,6 +989,35 @@ func _toggle_save_point(cell:Vector2i, take_only:bool) -> void:
 		hint_label.set_text("save point   save room to keep it", HINT_COLOR)
 	queue_redraw()
 
+# A weapon lies in the room like gold: the hero takes it on the cell and keeps
+# it only by saving at a save point. Firing at the same spot again takes the
+# item away, the way the save brush works.
+func _place_weapon_item(cell:Vector2i, weapon_id:String) -> void:
+	# Items lie in rooms: the world map holds rooms and doors only.
+	if editing_world:
+		hint_label.set_text("weapons live in rooms", DOOR_BAD_COLOR)
+		return
+	if not _cell_is_walkable(cell):
+		hint_label.set_text("weapon needs a free cell", DOOR_BAD_COLOR)
+		return
+	var objects:Array = _objects_of()
+	var kept:Array = []
+	var had:bool = false
+	for value:Variant in objects:
+		if value is Dictionary:
+			var at:Vector2i = WorldState_class.cell_from_array((value as Dictionary).get("cell", []), Vector2i(-1, -1))
+			if at == cell:
+				var is_same:bool = str((value as Dictionary).get("type", "")) == "weapon" and str((value as Dictionary).get("weapon", "")) == weapon_id
+				if is_same:
+					had = true
+				continue
+		kept.append(value)
+	if not had:
+		kept.append({"type": "weapon", "weapon": weapon_id, "cell": [cell.x, cell.y]})
+	data["objects"] = kept
+	hint_label.set_text(("weapon taken" if had else "weapon " + Weapons_class.name_of(weapon_id).to_lower()) + "   save room to keep it", HINT_COLOR)
+	queue_redraw()
+
 func _remove_door(cell:Vector2i) -> void:
 	if not editing_world:
 		return
@@ -1089,7 +1127,10 @@ func _process_edit(delta:float) -> void:
 	# The door slots and the save point do not paint tiles: a tap puts the
 	# chosen object on the cursor cell, the eraser slot takes it away.
 	if tile_index >= DOOR_SLOT:
-		if tile_index == SAVE_SLOT:
+		if tile_index >= WEAPON_SLOT:
+			if Input.is_action_just_pressed("shoot_left") or Input.is_action_just_pressed("shoot_right"):
+				_place_weapon_item(cursor, Weapons_class.PICKABLE[tile_index - WEAPON_SLOT])
+		elif tile_index == SAVE_SLOT:
 			if Input.is_action_just_pressed("shoot_left"):
 				_toggle_save_point(cursor, false)
 			elif Input.is_action_just_pressed("shoot_right"):
@@ -1264,6 +1305,14 @@ func _draw_picker() -> void:
 			draw_rect(rect, Color(0.08, 0.08, 0.08), true)
 			draw_rect(rect, DOOR_COLOR, false, 1.0)
 			_draw_side_arrow(rect.get_center(), side, DOOR_COLOR, icon)
+		elif index >= WEAPON_SLOT:
+			# A weapon pickup: a dark cell with the gun's square-and-dot sign.
+			var pickup:String = Weapons_class.PICKABLE[index - WEAPON_SLOT]
+			var pickup_colour:Color = Weapons_class.colour_of(pickup)
+			draw_rect(rect, Color(0.08, 0.08, 0.08), true)
+			var pickup_inset:float = icon * 0.25
+			draw_rect(Rect2(rect.position + Vector2(pickup_inset, pickup_inset), Vector2(icon - 2.0 * pickup_inset, icon - 2.0 * pickup_inset)), pickup_colour, false, 1.0)
+			draw_rect(Rect2(rect.position + Vector2(icon * 0.4, icon * 0.4), Vector2(icon * 0.2, icon * 0.2)), pickup_colour, true)
 		elif index == SAVE_SLOT:
 			# A save point: the yellow checkpoint square of the world.
 			draw_rect(rect, Color(0.08, 0.08, 0.08), true)

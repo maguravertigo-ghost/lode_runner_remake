@@ -3,6 +3,8 @@
 ## One dark sheet covers the whole room (dark grey, 85 %), and every tab
 ## draws on that same background:
 ##
+##   INVENTORY the kit: every gun the hero has found, the one in hand marked.
+##             Arrows walk the list, the shot buttons take a gun in hand.
 ##   INFO      what the hero carries: room, gold, crystals, map percentage
 ##   MAP       the world map itself (see WorldMapView_class)
 ##   SETTINGS  OPTIONS, BACK TO EDITOR (a sandbox run only) and always last
@@ -20,11 +22,14 @@ signal resume_requested
 signal options_requested
 signal editor_requested
 signal exit_requested
+signal weapon_chosen(weapon:String)
 
-const TAB_INFO:int = 0
-const TAB_MAP:int = 1
-const TAB_SETTINGS:int = 2
-const TABS:Array[String] = ["INFO", "MAP", "SETTINGS"]
+const TAB_INVENTORY:int = 0
+const TAB_INFO:int = 1
+const TAB_MAP:int = 2
+const TAB_SETTINGS:int = 3
+const TABS:Array[String] = ["INVENTORY", "INFO", "MAP", "SETTINGS"]
+const INVENTORY_ROWS:int = 6
 const OPTIONS_LABEL:String = "OPTIONS"
 const EDITOR_LABEL:String = "BACK TO EDITOR"
 const EXIT_LABEL:String = "EXIT TO MAIN MENU"
@@ -68,6 +73,8 @@ var confirm_index:int = CONFIRM_STAY
 var input_lock:float = 0.0
 
 var tab_labels:Array[PixelFont] = []
+var inventory_items:Array[PixelFont] = []
+var inventory_index:int = 0
 var info_lines:Array[PixelFont] = []
 var settings_items:Array[PixelFont] = []
 var settings_note:PixelFont
@@ -93,6 +100,14 @@ func _ready() -> void:
 		tab.offset_top = 3.0
 		tab.offset_bottom = 15.0
 		tab_labels.append(tab)
+
+	# The inventory shares the row geometry of SETTINGS: same list, other tab.
+	for index:int in INVENTORY_ROWS:
+		var weapon_row:PixelFont = _make_label("Weapon" + str(index), false)
+		weapon_row.offset_left = ROW_LEFT
+		weapon_row.offset_top = SETTINGS_TOP + float(index) * SETTINGS_STEP
+		weapon_row.offset_bottom = weapon_row.offset_top + 12.0
+		inventory_items.append(weapon_row)
 
 	for index:int in 5:
 		var line:PixelFont = _make_label("InfoLine" + str(index), false)
@@ -171,6 +186,9 @@ func _make_label(node_name:String, top_wide:bool = true) -> PixelFont:
 func open(state:WorldState_class, rooms:Array) -> void:
 	world = state
 	map_rooms = rooms
+	inventory_index = 0
+	if state != null:
+		inventory_index = maxi(state.weapons.find(state.weapon), 0)
 	settings_labels = [OPTIONS_LABEL, EXIT_LABEL]
 	if state != null and state.no_save:
 		settings_labels = [OPTIONS_LABEL, EDITOR_LABEL, EXIT_LABEL]
@@ -185,17 +203,27 @@ func open(state:WorldState_class, rooms:Array) -> void:
 func close() -> void:
 	hide()
 
+# The game changes what is in hand; the open screen follows at once.
+func refresh() -> void:
+	_refresh()
+
 func _switch_tab(step:int) -> void:
 	tab_index = posmod(tab_index + step, TABS.size())
 	settings_index = 0
+	inventory_index = 0
 	focus = FOCUS_TABS
 	_refresh()
 
-# Only the SETTINGS tab has rows to act on; INFO and MAP just show.
+# INVENTORY and SETTINGS have rows to act on; INFO and MAP just show.
 func _content_has_rows() -> bool:
-	return tab_index == TAB_SETTINGS
+	return tab_index == TAB_SETTINGS or tab_index == TAB_INVENTORY
 
 func _activate_row() -> void:
+	if tab_index == TAB_INVENTORY:
+		if world != null and inventory_index >= 0 and inventory_index < world.weapons.size():
+			weapon_chosen.emit(world.weapons[inventory_index])
+			_refresh()
+		return
 	if tab_index != TAB_SETTINGS:
 		return
 	var label:String = settings_labels[clampi(settings_index, 0, settings_labels.size() - 1)]
@@ -218,6 +246,16 @@ func _refresh() -> void:
 	for index:int in info_lines.size():
 		info_lines[index].set_text(_info_line(index), TEXT_COLOR)
 		info_lines[index].visible = not confirm_exit and tab_index == TAB_INFO
+	for index:int in inventory_items.size():
+		var weapon_known:bool = world != null and index < world.weapons.size()
+		var weapon_focused:bool = focus == FOCUS_CONTENT and index == inventory_index and tab_index == TAB_INVENTORY
+		var weapon_text:String = ""
+		if weapon_known:
+			weapon_text = Weapons_class.name_of(world.weapons[index])
+			if world.weapons[index] == world.weapon:
+				weapon_text = weapon_text + "  IN HAND"
+		inventory_items[index].set_text(weapon_text, Color.WHITE if weapon_focused else ITEM_COLOR)
+		inventory_items[index].visible = weapon_known and not confirm_exit and tab_index == TAB_INVENTORY
 	for index:int in settings_items.size():
 		var focused:bool = focus == FOCUS_CONTENT and index == settings_index
 		var known:bool = index < settings_labels.size()
@@ -244,6 +282,10 @@ func _hint_text() -> String:
 	if confirm_exit:
 		return "left right choose   space ok   start continue"
 	match tab_index:
+		TAB_INVENTORY:
+			if focus == FOCUS_TABS:
+				return "left right tab   down kit   start resume"
+			return "up down gun   shots take it   start resume"
 		TAB_SETTINGS:
 			if focus == FOCUS_TABS:
 				return "left right tab   down rows   start resume"
@@ -265,7 +307,7 @@ func _info_line(index:int) -> String:
 		3:
 			return "map   %d%%" % world.map_percent()
 		4:
-			return "progress is kept at save points"
+			return "gun   " + Weapons_class.name_of(world.weapon).to_lower()
 	return ""
 
 func _process(delta:float) -> void:
@@ -297,6 +339,14 @@ func _process(delta:float) -> void:
 		return
 	# Content: the shot buttons act on the row, arrows walk the rows.
 	if up:
+		if tab_index == TAB_INVENTORY:
+			if inventory_index > 0:
+				inventory_index -= 1
+				_refresh()
+			else:
+				focus = FOCUS_TABS
+				_refresh()
+			return
 		if tab_index == TAB_SETTINGS and settings_index > 0:
 			settings_index -= 1
 			_refresh()
@@ -305,6 +355,12 @@ func _process(delta:float) -> void:
 			_refresh()
 		return
 	if down:
+		if tab_index == TAB_INVENTORY:
+			var last:int = (world.weapons.size() - 1) if world != null else 0
+			if inventory_index < last:
+				inventory_index += 1
+				_refresh()
+			return
 		if tab_index == TAB_SETTINGS and settings_index < settings_labels.size() - 1:
 			settings_index += 1
 			_refresh()
@@ -358,9 +414,12 @@ func _draw() -> void:
 	if confirm_exit:
 		_draw_confirm_panel()
 		return
-	if tab_index == TAB_SETTINGS and focus == FOCUS_CONTENT:
+	if focus == FOCUS_CONTENT and tab_index == TAB_SETTINGS:
 		var row_y:float = SETTINGS_TOP + float(settings_index) * SETTINGS_STEP + 4.0
 		draw_rect(Rect2(10.0, row_y, MARKER_SIZE.x, MARKER_SIZE.y), Color.WHITE, true)
+	if focus == FOCUS_CONTENT and tab_index == TAB_INVENTORY:
+		var kit_y:float = SETTINGS_TOP + float(inventory_index) * SETTINGS_STEP + 4.0
+		draw_rect(Rect2(10.0, kit_y, MARKER_SIZE.x, MARKER_SIZE.y), Color.WHITE, true)
 
 func _draw_confirm_panel() -> void:
 	var panel_width:float = minf(size.x - 32.0, 300.0)

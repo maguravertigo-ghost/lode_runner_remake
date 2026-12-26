@@ -48,6 +48,10 @@ func _draw() -> void:
 			draw_polyline(PackedVector2Array([
 				Vector2(0, -half), Vector2(half, 0), Vector2(0, half), Vector2(-half, 0), Vector2(0, -half),
 			]), tint, 1.0)
+		"weapon":
+			# Placeholder until the pickups have art: a square with a dot.
+			draw_rect(Rect2(-half, -half, SIZE, SIZE), tint, false, 1.0)
+			draw_rect(Rect2(-2.0, -2.0, 4.0, 4.0), tint, true)
 		_:
 			draw_rect(Rect2(-half, -half, SIZE, SIZE), tint, false, 1.0)
 
@@ -59,5 +63,7 @@ func _tint() -> Color:
 			return SOCKET_COLOR
 		"exit":
 			return EXIT_COLOR
+		"weapon":
+			return Weapons_class.colour_of(colour)
 		_:
 			return CRYSTAL_COLORS.get(colour, Color.WHITE)

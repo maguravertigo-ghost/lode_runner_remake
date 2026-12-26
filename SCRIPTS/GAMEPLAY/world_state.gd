@@ -29,6 +29,10 @@ var crystals:Dictionary = {}
 var sockets:Dictionary = {}
 # "room:target" -> true (buttons and doors stay open for the whole run)
 var switches:Dictionary = {}
+# The kit: the disintegrator from the start, the guns found in rooms. What is
+# in hand is `weapon` - the hero's frames and his shot both follow it.
+var weapons:Array[String] = [Weapons_class.DISINTEGRATOR]
+var weapon:String = Weapons_class.DISINTEGRATOR
 # room id -> true (the fog of war on the world map)
 var visited:Dictionary = {}
 
@@ -66,6 +70,8 @@ func begin_new(world_name:String, start_room:String, start_at:Vector2i) -> void:
 	crystals.clear()
 	sockets.clear()
 	switches.clear()
+	weapons = [Weapons_class.DISINTEGRATOR]
+	weapon = Weapons_class.DISINTEGRATOR
 	visited.clear()
 	visited[start_room] = true
 	discovered.clear()
@@ -98,6 +104,21 @@ func crystal_count(colour:String) -> int:
 
 func add_crystal(colour:String) -> void:
 	crystals[colour] = crystal_count(colour) + 1
+
+func has_weapon(id:String) -> bool:
+	return weapons.has(id)
+
+func add_weapon(id:String) -> bool:
+	if not Weapons_class.is_known(id) or weapons.has(id):
+		return false
+	weapons.append(id)
+	return true
+
+func equip(id:String) -> bool:
+	if not weapons.has(id):
+		return false
+	weapon = id
+	return true
 
 func socket_key(room_id:String, colour:String) -> String:
 	return room_id + ":" + colour
@@ -200,6 +221,8 @@ func write_save() -> bool:
 		"crystals": crystals.duplicate(),
 		"sockets": sockets.duplicate(),
 		"switches": switches.duplicate(),
+		"weapons": weapons,
+		"weapon": weapon,
 		"visited": visited.duplicate(),
 		"discovered": discovered.duplicate(),
 		"total_screens": total_screens,
@@ -237,6 +260,10 @@ func load_save() -> bool:
 	crystals = _dictionary_of_ints(data.get("crystals", {}))
 	sockets = _dictionary_of_true(data.get("sockets", {}))
 	switches = _dictionary_of_true(data.get("switches", {}))
+	weapons = _weapons_from_json(data.get("weapons", []))
+	weapon = str(data.get("weapon", Weapons_class.DISINTEGRATOR))
+	if not weapons.has(weapon):
+		weapon = weapons[0] if weapons.size() > 0 else Weapons_class.DISINTEGRATOR
 	visited = _dictionary_of_true(data.get("visited", {}))
 	if visited.is_empty() and room != "":
 		visited[room] = true
@@ -246,6 +273,18 @@ func load_save() -> bool:
 
 # The checkpoint room/cell a death returns to; falls back to the first
 # room of the world when nothing was ever saved.
+# Only known ids survive a hand-edited file, and the base kit is always there.
+func _weapons_from_json(value:Variant) -> Array[String]:
+	var result:Array[String] = []
+	if value is Array:
+		for entry:Variant in (value as Array):
+			var id:String = str(entry)
+			if Weapons_class.is_known(id) and not result.has(id):
+				result.append(id)
+	if not result.has(Weapons_class.DISINTEGRATOR):
+		result.push_front(Weapons_class.DISINTEGRATOR)
+	return result
+
 func checkpoint() -> Array:
 	if checkpoint_room != "":
 		return [checkpoint_room, checkpoint_at]

@@ -46,6 +46,10 @@ var detour_cells:Array[Vector2i] = []
 # of freezing behind it forever; the parked bot itself never moves.
 var frozen_wait_time:float = 0.0
 var frozen_wait_pos:Vector2 = Vector2(-1, -1)
+# The freeze gun: a frozen guard stands still in the pose it was caught in.
+# The timer only counts down, so a second bullet simply keeps him cold.
+var ice_seconds:float = 0.0
+const ICE_COLOUR:Color = Color(0.62, 0.86, 1.0)
 # A reversal is a continuous slide back to the cell centre: the body has to
 # leave the contested cell before it decides again, otherwise two guards
 # bounce into each other over and over (the "glued pair" look).
@@ -514,9 +518,33 @@ func _ready() -> void:
 	if is_instance_valid(G.GAME):
 		asleep = G.GAME.world_mode
 
+## The freeze gun caught this guard: hold him in place for a few seconds.
+func freeze_for(seconds:float) -> void:
+	ice_seconds = maxf(ice_seconds, seconds)
+	if ANIM.anim_speed > 0:
+		ANIM.pause()
+	if Body != null:
+		Body.modulate = ICE_COLOUR
+
+func thaw() -> void:
+	if ice_seconds <= 0.0:
+		return
+	ice_seconds = 0.0
+	if Body != null:
+		Body.modulate = Color(1.0, 1.0, 1.0)
+	if ANIM.anim_speed == 0:
+		ANIM.resume()
+
 func _process(delta: float) -> void:
 	if not G.GAME.gameplay_active:
 		return
+	# Frozen: nothing moves, not even the pose.
+	if ice_seconds > 0.0:
+		ice_seconds -= delta
+		if ice_seconds <= 0.0:
+			thaw()
+		else:
+			return
 	if asleep and not world_wake():
 		return
 	process_bot(delta)
