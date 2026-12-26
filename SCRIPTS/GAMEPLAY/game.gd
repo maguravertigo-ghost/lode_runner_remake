@@ -50,6 +50,9 @@ var world_map_rooms:Array = []
 var room_id:String = ""
 var room_data:Dictionary = {}
 var room_exits:Array = []
+# The last door cell that was looked at without a transition, so the console
+# tells the author what the door thinks instead of just doing nothing.
+var door_probe_cell:Vector2i = Vector2i(-999, -999)
 # The cell the hero was just dropped on: it may be a door (the way back),
 # and it must not fire until he steps off it.
 var door_entry_cell:Vector2i = Vector2i(-999, -999)
@@ -83,6 +86,10 @@ var room_origin:Vector2i = Vector2i.ZERO # TileMap coordinates of the upper-left
 # The special (yellow tinted) blocks of the room: the beam guns move these.
 var special_cells:Dictionary = {}
 var special_tint:SpecialTint_class = null
+# A moved block is a block in the air: it falls one cell at a time until it
+# lands. The list holds the cells of the blocks that are still on their way.
+var falling_blocks:Array = []
+const BLOCK_FALL_SECONDS:float = 0.07
 var room_size:Vector2i = Vector2i.ZERO
 # Row 0 is the hidden headroom above the visible room (TileMap y = -1).
 var visible_top_row:int = 1
@@ -333,8 +340,10 @@ func _process(delta: float) -> void:
 		return
 	if check_hero_bot_collision():
 		return
-	if world_mode and update_world_room_state():
-		return
+	if world_mode:
+		process_falling_blocks(delta)
+		if update_world_room_state():
+			return
 	update_bonus_item()
 	update_exit_ladder(delta)
 	update_bot_path_pool(delta)
@@ -2284,7 +2293,44 @@ func shift_special_block(cell:Vector2i, step:Vector2i) -> bool:
 	special_cells.erase(cell)
 	special_cells[to_cell] = true
 	refresh_special_tint()
+	# Shoved into the air, the block drops into the gap it was pushed over.
+	start_block_fall(to_cell)
 	return true
+
+## A special block that was shoved into a gap falls: a block in the air is
+## heavier than the beam that moved it. It drops one cell per BLOCK_FALL_SECONDS
+## until something holds it - the floor, another block, or the hero himself.
+func start_block_fall(cell:Vector2i) -> void:
+	for entry:Variant in falling_blocks:
+		if (entry as Dictionary).get("cell", Vector2i(-1, -1)) == cell:
+			return
+	falling_blocks.append({"cell": cell, "timer": BLOCK_FALL_SECONDS})
+
+func process_falling_blocks(delta:float) -> void:
+	if falling_blocks.is_empty():
+		return
+	for index:int in range(falling_blocks.size() - 1, -1, -1):
+		var entry:Dictionary = falling_blocks[index]
+		entry.timer = float(entry.timer) - delta
+		if float(entry.timer) > 0.0:
+			continue
+		var cell:Vector2i = entry.cell
+		var below:Vector2i = cell + Vector2i(0, 1)
+		if below.y >= G.Rows or GRID[below.y][below.x] >= G.Tile.BRICKS:
+			falling_blocks.remove_at(index)
+			continue
+		if is_instance_valid(Player_link) and Player_link.xi == below.x and Player_link.yi == below.y:
+			# The hero stands in the gap: the block waits above him.
+			entry.timer = BLOCK_FALL_SECONDS
+			continue
+		if not move_wall_cell(cell, below):
+			falling_blocks.remove_at(index)
+			continue
+		special_cells.erase(cell)
+		special_cells[below] = true
+		refresh_special_tint()
+		entry.cell = below
+		entry.timer = BLOCK_FALL_SECONDS
 
 func refresh_special_tint() -> void:
 	if not is_instance_valid(special_tint):
@@ -2431,6 +2477,7 @@ func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false, side:S
 	world.at = at
 	world_log("enter " + id + " at " + str(at))
 	room_exits = room_data.get("exits", [])
+	resolve_door_targets()
 	room_objects = room_data.get("objects", [])
 	rebuild_world_room(at, facing)
 	if sliding:
@@ -2497,6 +2544,7 @@ func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
 	# The marker leaves the board: the world says where the hero stands.
 	var marker:Vector2i = clear_hero_marker(room_data)
 	special_tint = null
+	falling_blocks.clear()
 	if is_instance_valid(sparkles):
 		sparkles.clear_sparks()
 	for counter:Hole_delay_counter_class in HOLES_ARR:
@@ -2718,6 +2766,47 @@ func build_world_objects() -> void:
 				else:
 					room_sockets.append({"cell": cell, "color": marker.colour, "opens": open_cells, "node": marker})
 
+# The map cell of a room, as the world map describes it.
+func map_cell_of_room(id:String) -> Vector2i:
+	for value:Variant in world_map_rooms:
+		if not value is Dictionary:
+			continue
+		var room:Dictionary = value
+		if str(room.get("id", "")) == id:
+			return room.get("map", Vector2i(-1, -1))
+	return Vector2i(-1, -1)
+
+## A door laid out before the room behind it was built has no target, and a
+## door without a target never fires. The map knows the neighbour now, so the
+## door is finished here, in memory only - the room file is left exactly as the
+## author saved it.
+func resolve_door_targets() -> void:
+	if world == null or room_exits.is_empty():
+		return
+	var own:Vector2i = map_cell_of_room(room_id)
+	if own.x < 0:
+		return
+	for value:Variant in room_exits:
+		if not value is Dictionary:
+			continue
+		var doorway:Dictionary = value
+		if str(doorway.get("to", "")) != "":
+			continue
+		var side:String = str(doorway.get("side", ""))
+		var cell:Vector2i = WorldState_class.cell_from_array(doorway.get("cell", []), Vector2i(-1, -1))
+		if cell.x < 0 or side == "":
+			continue
+		var neighbour:Dictionary = level_library.neighbor_room(world_map_rooms, own, side)
+		if neighbour.is_empty():
+			continue
+		var target_id:String = str(neighbour.get("id", ""))
+		var target_data:Dictionary = level_library.load_world_room(target_id)
+		if target_data.is_empty():
+			continue
+		doorway["to"] = target_id
+		doorway["at"] = level_library.door_entry_cell(target_data, side, cell)
+		world_log("door " + side + " at " + str(cell) + " -> " + target_id)
+
 func open_socket_cells(cells:Array) -> void:
 	for cell:Vector2i in cells:
 		if cell.x < 0 or cell.y < 0 or cell.x >= G.Columns or cell.y >= G.Rows:
@@ -2808,11 +2897,23 @@ func update_world_room_state() -> bool:
 		var doorway:Dictionary = exit
 		if cell == door_entry_cell:
 			continue
+		var door_cell:Vector2i = WorldState_class.cell_from_array(doorway.get("cell", []), Vector2i(-1, -1))
+		if door_cell != cell:
+			continue
 		var target:String = str(doorway.get("to", ""))
+		# A door without a room behind it never fires; say so in the console so
+		# the author sees why the hero walks against an invisible wall.
 		if target == "":
+			if door_probe_cell != cell:
+				door_probe_cell = cell
+				world_log("door " + str(doorway.get("side", "")) + " at " + str(cell) + " has no room behind it - build the neighbour and save both")
 			continue
 		if not hero_center_past_door(doorway, cell):
+			if door_probe_cell != cell:
+				door_probe_cell = cell
+				world_log("door " + str(doorway.get("side", "")) + " at " + str(cell) + " -> " + target + " waiting: centre=" + str(Player_link.position) + " down=" + str(G.FLAGS.DOWN) + " up=" + str(G.FLAGS.UP) + " x_off=" + str(Player_link.x_offset) + " y_off=" + str(Player_link.y_offset))
 			continue
+		door_probe_cell = Vector2i(-999, -999)
 		var at:Vector2i = WorldState_class.cell_from_array(doorway.get("at", []), Vector2i(-1, -1))
 		var facing:int = 1
 		match str(doorway.get("side", "east")):
