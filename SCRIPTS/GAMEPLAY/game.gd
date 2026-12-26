@@ -2778,9 +2778,10 @@ func update_world_room_state() -> bool:
 			var weapon_id:String = str(item.weapon)
 			if world.has_weapon(weapon_id):
 				continue
+			# A found gun goes into the kit and nothing more: what the hero
+			# carries is his own choice, made in the pause INVENTORY, so the
+			# frames in the room never change under his feet.
 			world.add_weapon(weapon_id)
-			world.equip(weapon_id)
-			apply_hero_weapon()
 			var item_node:Variant = item.node
 			if item_node is Node2D and is_instance_valid(item_node):
 				(item_node as Node2D).queue_free()

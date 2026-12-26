@@ -111,21 +111,18 @@ func update_cell_info() -> void:
 	if playable:
 		G.GAME.GOLD_get(self, Vector2i(xi, yi))
 
-## A gun in the hands swaps every pose for its *_gun twin. The disintegrator
-## has no twin (it is the start kit), so it keeps the plain set.
+## A gun in the hands swaps every pose for its *_gun twin. The poses live in
+## the same Player/Body frames as the classic ones (idle_gun, walk_floor_gun,
+## walk_ladder_gun, walk_tube_gun, falling_gun, shoot_gun), so the animation
+## controller keeps its own names and only the sprite gets the suffix - a
+## missing twin (die, winner) simply falls back to the plain pose.
 func use_gun_frames(on: bool) -> void:
 	if gun_frames == on:
 		return
 	gun_frames = on
-	var suffix: String = "_gun" if on else ""
-	_idle = StringName("idle" + suffix)
-	_walk_floor = StringName("walk_floor" + suffix)
-	_walk_ladder = StringName("walk_ladder" + suffix)
-	_walk_tube = StringName("walk_tube" + suffix)
-	_falling = StringName("falling" + suffix)
-	_shoot = StringName("shoot" + suffix)
-	# die / winner / trapped / respawn have no gun twin: those poses stay.
-	enter_state(state)
+	if ANIM == null:
+		return
+	ANIM.set_visual_suffix("_gun" if on else "")
 
 func is_solid_cell(cell_xi: int, cell_yi: int) -> bool:
 	if cell_xi < 0 or cell_xi >= G.Columns or cell_yi < 0 or cell_yi >= G.Rows:

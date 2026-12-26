@@ -85,7 +85,7 @@ func ADD_Anim_Layer(param_anim_name:StringName, MIN_frame:float, MAX_frame:float
 
 func switch(param_anim_name: StringName) -> void:
 	if not Layers.has(param_anim_name):
-		push_error("Animation not found: ", param_anim_name)
+		push_error("Animation not found: " + str(param_anim_name))
 		return
 	
 	# Если анимация та же, просто обновляем скорость, но не сбрасываем кадр
@@ -100,8 +100,9 @@ func switch(param_anim_name: StringName) -> void:
 	base_anim_speed = layer.base_anim_speed
 	anim_speed = base_anim_speed
 	temp_anim_speed = anim_speed # store at start
-	start_frame = layer.MIN_frame
-	final_frame = layer.MAX_frame
+	# The layers keep their bounds as floats; the frame counter is an int.
+	start_frame = int(layer.MIN_frame)
+	final_frame = int(layer.MAX_frame)
 	one_shot = layer.is_one_shot
 	anim_playhead = 0.0
 	frame = start_frame  # или 0? Вы используете 0 всегда. Лучше start_frame.
