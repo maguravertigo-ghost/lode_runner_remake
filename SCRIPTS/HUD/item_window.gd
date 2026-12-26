@@ -21,7 +21,7 @@ const LINE_H:float = 12.0
 # A stray key from the pickup would close the window on the same frame it
 # opened: the first moments are quiet.
 const OPEN_LOCK_SECONDS:float = 0.30
-const MAX_LINE_CHARS:int = 42
+const MAX_LINE_CHARS:int = 34
 
 var title_label:PixelFont
 var item_label:PixelFont

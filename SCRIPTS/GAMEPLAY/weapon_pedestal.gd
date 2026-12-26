@@ -20,7 +20,7 @@ const COLUMN_MAX_HEIGHT:float = 32.0
 const DIAMOND_HALF_H:float = 7.0
 const DIAMOND_HALF_W:float = 4.5
 const SPARK_COUNT:int = 14
-const SPARK_TRAVEL:float = 36.0
+const SPARK_TRAVEL:float = 32.0
 const FADE_SECONDS:float = 0.9
 
 var weapon:String = Weapons_class.FREEZE
