@@ -80,8 +80,9 @@ var flow_busy:bool = false
 
 var LEVEL:int = 1
 var room_origin:Vector2i = Vector2i.ZERO # TileMap coordinates of the upper-left wall
-# The ray of the magnetic and pushing guns lives while the button is held.
-var pull_beam:PullBeam_class = null
+# The special (yellow tinted) blocks of the room: the beam guns move these.
+var special_cells:Dictionary = {}
+var special_tint:SpecialTint_class = null
 var room_size:Vector2i = Vector2i.ZERO
 # Row 0 is the hidden headroom above the visible room (TileMap y = -1).
 var visible_top_row:int = 1
@@ -1984,7 +1985,6 @@ func on_world_pause_options() -> void:
 func on_world_pause_weapon(id:String) -> void:
 	if world == null or not world.equip(id):
 		return
-	clear_beam()
 	apply_hero_weapon()
 	update_world_hud()
 	if is_instance_valid(world_pause):
@@ -2248,33 +2248,67 @@ func door_landing_cell(at:Vector2i, side:String, from_room:String) -> Vector2i:
 
 # ---------------------------------------------------------------- weapons
 
-## A bullet leaves the hero's cell and flies on its own (see
-## ShotProjectile_class). One shot costs one bullet: a gun that needs a faster
-## rate simply pulls the trigger again.
-func fire_bullet(weapon:String, from_cell:Vector2i, direction:int) -> void:
+## A bullet leaves the muzzle and flies on its own (see ShotProjectile_class).
+## One shot costs one bullet: a gun that needs a faster rate simply pulls the
+## trigger again.
+func fire_bullet(weapon:String, muzzle:Vector2, direction:int) -> void:
 	if not is_instance_valid(level_objects):
 		return
 	var bullet:ShotProjectile_class = ShotProjectile_class.new()
 	bullet.weapon = weapon
 	bullet.direction = Vector2i(direction, 0)
-	bullet.position = Vector2(from_cell) * float(G.Box_W) + Vector2(G.Box_hW, G.Box_hW)
+	bullet.position = muzzle
 	level_objects.add_child(bullet)
 
-## The beam of a ray gun: the same node is kept and re-aimed while the button
-## stays down, and hidden the moment it is released.
-func set_beam(weapon:String, direction:int) -> void:
+## A beam shot: one straight segment from the muzzle to the point of contact,
+## live for a moment (see PullBeam_class). It goes through a guard, stops at a
+## wall, and moves a special block one cell.
+func fire_beam(weapon:String, muzzle:Vector2, direction:int) -> void:
 	if not is_instance_valid(level_objects):
 		return
-	if not is_instance_valid(pull_beam):
-		pull_beam = PullBeam_class.new()
-		level_objects.add_child(pull_beam)
-	pull_beam.setup(weapon, Vector2i(direction, 0))
-	pull_beam.show()
-	pull_beam.set_process(true)
+	var beam:PullBeam_class = PullBeam_class.new()
+	beam.setup(weapon, muzzle, direction)
+	level_objects.add_child(beam)
 
-func clear_beam() -> void:
-	if is_instance_valid(pull_beam):
-		pull_beam.hide()
+func cell_is_special(cell:Vector2i) -> bool:
+	return special_cells.has(cell)
+
+# The blocks the beam moved: the yellow tint follows the block, so the room
+# never lies about which block is special.
+func shift_special_block(cell:Vector2i, step:Vector2i) -> bool:
+	if not cell_is_special(cell):
+		return false
+	var to_cell:Vector2i = cell + step
+	if not move_wall_cell(cell, to_cell):
+		return false
+	special_cells.erase(cell)
+	special_cells[to_cell] = true
+	refresh_special_tint()
+	return true
+
+func refresh_special_tint() -> void:
+	if not is_instance_valid(special_tint):
+		return
+	var cells:Array[Vector2i] = []
+	for value:Variant in special_cells.keys():
+		cells.append(value as Vector2i)
+	special_tint.set_cells(cells)
+
+# The room data keeps the special blocks as plain cells; the tint layer and
+# the set the beam asks are built from it once per room.
+func build_special_cells(room_data:Dictionary) -> void:
+	special_cells.clear()
+	var raw:Variant = room_data.get("special", [])
+	if raw is Array:
+		for value:Variant in (raw as Array):
+			var cell:Vector2i = WorldState_class.cell_from_array(value, Vector2i(-1, -1))
+			if cell.x >= 0 and cell.y >= 0 and cell.x < G.Columns and cell.y < G.Rows:
+				special_cells[cell] = true
+	special_tint = null
+	if is_instance_valid(level_objects):
+		special_tint = SpecialTint_class.new()
+		level_objects.add_child(special_tint)
+	refresh_special_tint()
 
 ## The door gun broke a brick of a wall: the cell becomes air on both pages,
 ## so the whole room agrees the way is open.
@@ -2290,6 +2324,9 @@ func break_wall_cell(cell:Vector2i) -> void:
 	GRID[cell.y][cell.x] = G.EMPTY_CELL
 	PATH_GRID[cell.y][cell.x] = G.EMPTY_CELL
 	Stage_TILES.erase_cell(cell + room_origin)
+	# A broken brick can never stay special.
+	special_cells.erase(cell)
+	refresh_special_tint()
 	music.play_sfx("floor_shoot", 2)
 
 ## A concrete block of the room is shoved one cell by a beam gun. Both grids
@@ -2459,7 +2496,7 @@ func install_world_room_data(data:Dictionary) -> bool:
 func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
 	# The marker leaves the board: the world says where the hero stands.
 	var marker:Vector2i = clear_hero_marker(room_data)
-	pull_beam = null
+	special_tint = null
 	if is_instance_valid(sparkles):
 		sparkles.clear_sparks()
 	for counter:Hole_delay_counter_class in HOLES_ARR:
@@ -2513,6 +2550,9 @@ func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
 	apply_hero_weapon()
 	apply_world_gold_state()
 	build_world_objects()
+	# The special blocks come after the markers so their tint sits under them
+	# but over the tiles of the fresh room.
+	build_special_cells(room_data)
 	PATH_GRID.clear()
 	for row:PackedInt32Array in GRID:
 		PATH_GRID.append(row.duplicate())

@@ -63,17 +63,6 @@ func _process(delta: float) -> void:
 		if shot_delay == 0:
 			shot_ready = true
 
-	# A beam gun works while its button stays down: the game draws the ray and
-	# moves the block, the hero only turns towards it.
-	if Weapons_class.is_ray(weapon):
-		var beam_dir:int = G.FLAGS.ACTION_LEFT + G.FLAGS.ACTION_RIGHT
-		if beam_dir != 0 and state != STATE_FALLING and state != STATE_DIE:
-			face_dir = beam_dir
-			Body.scale.x = -face_dir
-			G.GAME.set_beam(weapon, beam_dir)
-		else:
-			G.GAME.clear_beam()
-
 	if state != STATE_FALLING:
 		var shoot_dir:int = G.FLAGS.ACTION_LEFT + G.FLAGS.ACTION_RIGHT
 		if shot_ready and shoot_dir != 0 and try_start_shot(shoot_dir):
@@ -191,11 +180,11 @@ func set_weapon(id:String) -> void:
 	use_gun_frames(Weapons_class.changes_frames(weapon))
 
 func try_start_shot(shoot_dir:int) -> bool:
-	# A beam gun is held, not fired: the game owns its ray (see set_beam).
-	if Weapons_class.is_ray(weapon):
-		return false
+	# Every gun but the disintegrator shoots the classic way: the hero turns,
+	# holds the shoot pose, freezes for the shot delay and slides back to the
+	# centre of his cell. Only what leaves the muzzle is different.
 	if weapon != Weapons_class.DISINTEGRATOR:
-		return start_bullet_shot(shoot_dir)
+		return start_gun_shot(shoot_dir)
 	var ladder_shot:bool = state == STATE_WALK_LADDER or (current_cell == G.Tile.LADDER and state == STATE_IDLE)
 	# Hanging on a tube, the hero digs from the bar's edge like on a floor.
 	var tube_shot:bool = state == STATE_WALK_TUBE or (current_cell == G.Tile.TUBE and state == STATE_IDLE)
@@ -243,16 +232,22 @@ func try_start_shot(shoot_dir:int) -> bool:
 		ANIM.frame = 1
 	return true
 
-## A gun that fires bullets: the same stand-still shot, but the sprite is the
-## shoot pose of the gun set and the bullet flies on its own.
-func start_bullet_shot(shoot_dir:int) -> bool:
+## A gun shot: the same stand-still shot as the floor dig, with the shoot pose
+## of the gun set. The muzzle sits on the edge of the body - the centre plus
+## half a body in the facing direction, on the centre line - so the bullet and
+## the beam both start where the sprite ends.
+func start_gun_shot(shoot_dir:int) -> bool:
 	if state != STATE_IDLE and state != STATE_WALK_FLOOR and state != STATE_WALK_LADDER and state != STATE_WALK_TUBE:
 		return false
 	if not is_instance_valid(G.GAME) or not G.GAME.world_mode:
 		return false
 	face_dir = shoot_dir
 	Body.scale.x = -face_dir
-	G.GAME.fire_bullet(weapon, Vector2i(xi, yi), shoot_dir)
+	var muzzle:Vector2 = position + Vector2(8.0 * float(shoot_dir), 0.0)
+	if Weapons_class.is_ray(weapon):
+		G.GAME.fire_beam(weapon, muzzle, shoot_dir)
+	else:
+		G.GAME.fire_bullet(weapon, muzzle, shoot_dir)
 	G.GAME.music.play_sfx("floor_shoot", 2)
 	shot_cell = Vector2i(-1, -1)
 	TEMP_STATE = state

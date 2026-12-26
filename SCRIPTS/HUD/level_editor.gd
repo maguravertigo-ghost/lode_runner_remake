@@ -83,9 +83,14 @@ const DOOR_ERASE_SLOT:int = 14
 # A save point is an object, not a tile: the brush puts the checkpoint of
 # the room down, and the world map turns that room yellow by itself.
 const SAVE_SLOT:int = 15
-# Weapon pickups close the palette: one slot per gun the hero can find.
+# Weapon pickups: one slot per gun the hero can find.
 const WEAPON_SLOT:int = 16
-const PICKER_SLOTS:int = 20
+# The last slot is the special block: a concrete block the beam guns can
+# shove. Bright yellow in the palette, yellow tinted concrete in the room.
+const SPECIAL_SLOT:int = 20
+const PICKER_SLOTS:int = 21
+# The palette icon of a special block: the same yellow as in the room.
+const SPECIAL_COLOR:Color = Color(1.0, 0.84, 0.20)
 # The palette table: at most this many icons per row, and the panel keeps this
 # much room free on each side of the viewport.
 const PICKER_COLUMNS:int = 8
@@ -329,6 +334,8 @@ func _refresh() -> void:
 			hint_label.set_text("%s\nmap %d,%d" % [room_here, map_cell.x, map_cell.y], HINT_COLOR)
 	elif win == Win.EDITOR and editing_world:
 		hint_label.set_text("doors %d   save room to keep them" % _exits_of(data).size(), HINT_COLOR)
+	elif editing_world and tile_index == SPECIAL_SLOT:
+		hint_label.set_text("special block   shot: mark / unmark", HINT_COLOR)
 	elif editing_world and tile_index >= WEAPON_SLOT:
 		hint_label.set_text("weapon item   shot: place / take", HINT_COLOR)
 	elif editing_world and tile_index == SAVE_SLOT:
@@ -581,6 +588,9 @@ func _refresh_world_rooms() -> void:
 	LevelLibrary.park_map_rooms(world_map_rooms)
 	_patch_open_room()
 	if is_instance_valid(map_view):
+		# The grid is built around the start room: ten by ten cells at least,
+		# the start room in the middle of it.
+		map_view.start_cell = _start_room_map_cell()
 		map_view.refresh(world_map_rooms, null, true)
 		map_view.set_cursor(map_cursor)
 
@@ -655,20 +665,17 @@ func _next_room_id() -> String:
 		index += 1
 	return ""
 
+# The cursor walks the same grid the map draws: ten by ten cells at the very
+# least, with the start room at the centre, so there is room for new rooms on
+# every side of the world that exists today.
+func _map_grid() -> Rect2i:
+	return WorldMapView_class.grid_bounds(world_map_rooms, _start_room_map_cell())
+
 func _clamp_map_cursor() -> void:
-	var min_cell:Vector2i = Vector2i(4096, 4096)
-	var max_cell:Vector2i = Vector2i(-4096, -4096)
-	for value:Variant in world_map_rooms:
-		if not value is Dictionary:
-			continue
-		var room:Dictionary = value
-		var origin:Vector2i = room.get("map", Vector2i.ZERO)
-		var screens:Vector2i = room.get("screens", Vector2i.ONE)
-		min_cell = Vector2i(mini(min_cell.x, origin.x), mini(min_cell.y, origin.y))
-		max_cell = Vector2i(maxi(max_cell.x, origin.x + screens.x - 1), maxi(max_cell.y, origin.y + screens.y - 1))
-	if max_cell.x < min_cell.x:
-		return
-	map_cursor = Vector2i(clampi(map_cursor.x, min_cell.x, max_cell.x), clampi(map_cursor.y, min_cell.y, max_cell.y))
+	var grid:Rect2i = _map_grid()
+	map_cursor = Vector2i(
+		clampi(map_cursor.x, grid.position.x, grid.position.x + grid.size.x - 1),
+		clampi(map_cursor.y, grid.position.y, grid.position.y + grid.size.y - 1))
 
 func _process_world_map() -> void:
 	# SELECT walks up a level: the map sits under the top window, while START
@@ -812,6 +819,20 @@ func _draw_side_arrow(center:Vector2, side:String, colour:Color, box:float) -> v
 # The objects of the room are drawn the way the game draws them: a save point
 # is the green checkpoint square of the world, and the room that holds one
 # turns yellow on the map by itself.
+# The special blocks of the room: concrete with the yellow tint the game draws
+# on it, so the author sees exactly what the beam can move.
+func _draw_special_blocks() -> void:
+	if not data.has("special"):
+		return
+	var cam = G.CAM
+	var cell_offset:float = _cell_offset()
+	var box:float = G.Box_W
+	for entry:Variant in _special_cells_of():
+		var point:Array = entry
+		var top_left:Vector2 = Vector2((float(point[0]) + cell_offset) * box, (float(point[1]) + cell_offset) * box) + Vector2(cam.position)
+		draw_rect(Rect2(top_left + Vector2(1.0, 1.0), Vector2(box - 2.0, box - 2.0)), Color(SPECIAL_COLOR.r, SPECIAL_COLOR.g, SPECIAL_COLOR.b, 0.38), true)
+		draw_rect(Rect2(top_left + Vector2(1.0, 1.0), Vector2(box - 2.0, box - 2.0)), SPECIAL_COLOR, false, 1.0)
+
 func _draw_world_objects() -> void:
 	if not editing_world or not data.has("objects"):
 		return
@@ -993,8 +1014,10 @@ func _toggle_save_point(cell:Vector2i, take_only:bool) -> void:
 # it only by saving at a save point. Firing at the same spot again takes the
 # item away, the way the save brush works.
 func _place_weapon_item(cell:Vector2i, weapon_id:String) -> void:
-	# Items lie in rooms: the world map holds rooms and doors only.
-	if editing_world:
+	# Items lie in rooms. The world map (Win.WORLD_MAP) holds cells and doors
+	# only; a room of a world is edited with editing_world set, so the guard
+	# has to look at the window, not at the flag.
+	if win == Win.WORLD_MAP:
 		hint_label.set_text("weapons live in rooms", DOOR_BAD_COLOR)
 		return
 	if not _cell_is_walkable(cell):
@@ -1017,6 +1040,47 @@ func _place_weapon_item(cell:Vector2i, weapon_id:String) -> void:
 	data["objects"] = kept
 	hint_label.set_text(("weapon taken" if had else "weapon " + Weapons_class.name_of(weapon_id).to_lower()) + "   save room to keep it", HINT_COLOR)
 	queue_redraw()
+
+# The special block: concrete the beam guns can move. The brush lays a concrete
+# tile and marks it, a second shot takes the mark away (the concrete stays).
+func _toggle_special_block(cell:Vector2i, erase_only:bool) -> void:
+	var rows:Array = data.get("tiles", [])
+	if cell.x < 0 or cell.y < 0 or cell.y >= rows.size():
+		return
+	var row:Variant = rows[cell.y]
+	if not row is Array or cell.x >= (row as Array).size():
+		return
+	var cells:Array = _special_cells_of()
+	var index:int = cells.find([cell.x, cell.y])
+	if erase_only:
+		if index < 0:
+			hint_label.set_text("no special block here", DOOR_BAD_COLOR)
+			return
+		cells.remove_at(index)
+		data["special"] = cells
+		hint_label.set_text("special block unmarked   save room to keep it", HINT_COLOR)
+		queue_redraw()
+		return
+	if index >= 0:
+		cells.remove_at(index)
+		hint_label.set_text("special block unmarked   save room to keep it", HINT_COLOR)
+	else:
+		cells.append([cell.x, cell.y])
+		var rows_array:Array = data["tiles"]
+		rows_array[cell.y][cell.x] = G.Tile.SOLID
+		hint_label.set_text("special block   save room to keep it", HINT_COLOR)
+	data["special"] = cells
+	render_room()
+	queue_redraw()
+
+func _special_cells_of() -> Array:
+	var value:Variant = data.get("special", [])
+	var cells:Array = []
+	if value is Array:
+		for entry:Variant in (value as Array):
+			if entry is Array and (entry as Array).size() >= 2:
+				cells.append([int((entry as Array)[0]), int((entry as Array)[1])])
+	return cells
 
 func _remove_door(cell:Vector2i) -> void:
 	if not editing_world:
@@ -1127,7 +1191,12 @@ func _process_edit(delta:float) -> void:
 	# The door slots and the save point do not paint tiles: a tap puts the
 	# chosen object on the cursor cell, the eraser slot takes it away.
 	if tile_index >= DOOR_SLOT:
-		if tile_index >= WEAPON_SLOT:
+		if tile_index == SPECIAL_SLOT:
+			if Input.is_action_just_pressed("shoot_left"):
+				_toggle_special_block(cursor, false)
+			elif Input.is_action_just_pressed("shoot_right"):
+				_toggle_special_block(cursor, true)
+		elif tile_index >= WEAPON_SLOT:
 			if Input.is_action_just_pressed("shoot_left") or Input.is_action_just_pressed("shoot_right"):
 				_place_weapon_item(cursor, Weapons_class.PICKABLE[tile_index - WEAPON_SLOT])
 		elif tile_index == SAVE_SLOT:
@@ -1172,12 +1241,27 @@ func _process_picker() -> void:
 		input_lock = OPEN_LOCK_SECONDS
 		_refresh()
 		return
+	# The palette is a table of icons, so the cursor walks it like a table:
+	# left/right along the row, up/down between the rows.
+	var step:Vector2i = Vector2i.ZERO
 	if _pressed("left"):
-		tile_index = (tile_index + PICKER_SLOTS - 1) % PICKER_SLOTS
-		queue_redraw()
+		step.x = -1
 	elif _pressed("right"):
-		tile_index = (tile_index + 1) % PICKER_SLOTS
-		queue_redraw()
+		step.x = 1
+	elif _pressed("up"):
+		step.y = -1
+	elif _pressed("down"):
+		step.y = 1
+	if step == Vector2i.ZERO:
+		return
+	var columns:int = _picker_columns()
+	var row:int = tile_index / columns + step.y
+	var column:int = posmod(tile_index % columns + step.x, columns)
+	var next:int = row * columns + column
+	if next < 0 or next >= PICKER_SLOTS:
+		return
+	tile_index = next
+	queue_redraw()
 
 func _process_test() -> void:
 	if _pressed("up"):
@@ -1211,6 +1295,7 @@ func _draw() -> void:
 		return
 	if win == Win.NONE:
 		_draw_grid()
+		_draw_special_blocks()
 		_draw_world_exits()
 		_draw_world_objects()
 		_draw_cursor()
@@ -1274,14 +1359,19 @@ func _draw_outline(rect:Rect2, width:float, color:Color) -> void:
 	draw_rect(Rect2(rect.position + Vector2(0.0, width), Vector2(width, rect.size.y - 2.0 * width)), color, true)
 	draw_rect(Rect2(rect.position + Vector2(rect.size.x - width, width), Vector2(width, rect.size.y - 2.0 * width)), color, true)
 
+# How many icons fit in a row: the panel keeps a 16 px margin on each side, so
+# the table never runs off the viewport. Drawing and navigation share it.
+func _picker_columns() -> int:
+	var icon:float = G.Box_W
+	var gap:float = 4.0
+	var usable:float = size.x - 2.0 * PICKER_MARGIN - 2.0 * LETTER
+	var columns:int = int(floor((usable + gap) / (icon + gap)))
+	return clampi(columns, 1, mini(PICKER_COLUMNS, PICKER_SLOTS))
+
 func _draw_picker() -> void:
 	var icon:float = G.Box_W
 	var gap:float = 4.0
-	# The palette is a table, not a row: one row of sixteen icons ran off both
-	# edges of the viewport. The panel keeps a 16 px margin on every side.
-	var usable:float = size.x - 2.0 * PICKER_MARGIN - 2.0 * LETTER
-	var columns:int = int(floor((usable + gap) / (icon + gap)))
-	columns = clampi(columns, 1, mini(PICKER_COLUMNS, PICKER_SLOTS))
+	var columns:int = _picker_columns()
 	var rows:int = int(ceil(float(PICKER_SLOTS) / float(columns)))
 	var width:float = float(columns) * (icon + gap) - gap
 	var height:float = float(rows) * (icon + gap) - gap
@@ -1305,6 +1395,13 @@ func _draw_picker() -> void:
 			draw_rect(rect, Color(0.08, 0.08, 0.08), true)
 			draw_rect(rect, DOOR_COLOR, false, 1.0)
 			_draw_side_arrow(rect.get_center(), side, DOOR_COLOR, icon)
+		elif index == SPECIAL_SLOT:
+			# A special block: a bright yellow plate with soft corners.
+			var plate:StyleBoxFlat = StyleBoxFlat.new()
+			plate.bg_color = SPECIAL_COLOR
+			plate.set_corner_radius_all(4)
+			plate.anti_aliasing = false
+			draw_style_box(plate, Rect2(rect.position + Vector2(2.0, 2.0), Vector2(icon - 4.0, icon - 4.0)))
 		elif index >= WEAPON_SLOT:
 			# A weapon pickup: a dark cell with the gun's square-and-dot sign.
 			var pickup:String = Weapons_class.PICKABLE[index - WEAPON_SLOT]

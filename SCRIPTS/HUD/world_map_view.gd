@@ -16,6 +16,11 @@ extends Control
 
 const TILE:int = 8
 const GAP:float = 2.0
+# The map is a grid of at least ten by ten cells with the room the hero starts
+# in at its centre: a young world of two rooms still reads as a map, and there
+# is room to grow into instead of a grid that ends at the last room built.
+const MIN_GRID:Vector2i = Vector2i(10, 10)
+const GRID_LINE_COLOR:Color = Color(0.55, 0.55, 0.60, 0.18)
 const ROOM_COLOR:Color = Color(0.55, 0.55, 0.55)
 const SAVE_COLOR:Color = Color(0.95, 0.82, 0.25)
 const WALL_COLOR:Color = Color(0.95, 0.95, 0.95)
@@ -37,6 +42,8 @@ var rooms:Array = []
 var world:WorldState_class = null
 var reveal_all:bool = false
 var show_cursor:bool = false
+# The map cell of the room the hero starts in: the grid is built around it.
+var start_cell:Vector2i = Vector2i(-4096, -4096)
 var cursor:Vector2i = Vector2i.ZERO
 # Where the map is painted inside this control (the pause menu keeps the tab
 # bar above it free).
@@ -110,11 +117,52 @@ func cursor_from_position(point:Vector2) -> Vector2i:
 	var cell:Vector2i = Vector2i(floori((point.x - origin.x) / tile), floori((point.y - origin.y) / tile))
 	return cell
 
+## The grid of the map: the rooms' own bounds, widened to MIN_GRID cells
+## around the start room so that room always sits in the middle.
+static func grid_bounds(map_rooms:Array, start:Vector2i) -> Rect2i:
+	var min_cell:Vector2i = Vector2i(4096, 4096)
+	var max_cell:Vector2i = Vector2i(-4096, -4096)
+	var found:bool = false
+	for room_value:Variant in map_rooms:
+		if not room_value is Dictionary:
+			continue
+		var room:Dictionary = room_value
+		var cell:Vector2i = room.get("map", Vector2i.ZERO)
+		var screens:Vector2i = room.get("screens", Vector2i.ONE)
+		min_cell = Vector2i(mini(min_cell.x, cell.x), mini(min_cell.y, cell.y))
+		max_cell = Vector2i(maxi(max_cell.x, cell.x + screens.x), maxi(max_cell.y, cell.y + screens.y))
+		found = true
+	var anchor:Vector2i = start
+	if anchor.x < -1000:
+		anchor = (min_cell + max_cell) / 2 if found else Vector2i.ZERO
+	var box_min:Vector2i = anchor - MIN_GRID / 2
+	var box_max:Vector2i = box_min + MIN_GRID
+	if found:
+		min_cell = Vector2i(mini(min_cell.x, box_min.x), mini(min_cell.y, box_min.y))
+		max_cell = Vector2i(maxi(max_cell.x, box_max.x), maxi(max_cell.y, box_max.y))
+	else:
+		min_cell = box_min
+		max_cell = box_max
+	return Rect2i(min_cell, max_cell - min_cell)
+
 func _draw() -> void:
 	draw_rect(view_area, FOG_COLOR, true)
+	var grid:Rect2i = _room_bounds()
+	var grid_tile:float = tile_size()
+	var grid_origin:Vector2 = _origin()
+	# One faint line per cell: the author sees the cells the rooms are laid
+	# into, not just the rooms that exist today.
+	for column:int in grid.size.x + 1:
+		var line_x:float = grid_origin.x + (float(grid.position.x) + float(column)) * grid_tile
+		draw_line(Vector2(line_x, grid_origin.y + float(grid.position.y) * grid_tile),
+			Vector2(line_x, grid_origin.y + float(grid.position.y + grid.size.y) * grid_tile), GRID_LINE_COLOR, 1.0)
+	for row:int in grid.size.y + 1:
+		var line_y:float = grid_origin.y + (float(grid.position.y) + float(row)) * grid_tile
+		draw_line(Vector2(grid_origin.x + float(grid.position.x) * grid_tile, line_y),
+			Vector2(grid_origin.x + float(grid.position.x + grid.size.x) * grid_tile, line_y), GRID_LINE_COLOR, 1.0)
 	if rooms.is_empty():
 		return
-	var origin:Vector2 = _origin()
+	var origin:Vector2 = grid_origin
 	for room_value:Variant in rooms:
 		if room_value is Dictionary:
 			_draw_room(room_value, origin)
@@ -164,21 +212,7 @@ func _origin() -> Vector2:
 	return origin - Vector2(bounds.position) * tile
 
 func _room_bounds() -> Rect2i:
-	var min_cell:Vector2i = Vector2i(4096, 4096)
-	var max_cell:Vector2i = Vector2i(-4096, -4096)
-	var found:bool = false
-	for room_value:Variant in rooms:
-		if not room_value is Dictionary:
-			continue
-		var room:Dictionary = room_value
-		var cell:Vector2i = room.get("map", Vector2i.ZERO)
-		var screens:Vector2i = room.get("screens", Vector2i.ONE)
-		min_cell = Vector2i(mini(min_cell.x, cell.x), mini(min_cell.y, cell.y))
-		max_cell = Vector2i(maxi(max_cell.x, cell.x + screens.x), maxi(max_cell.y, cell.y + screens.y))
-		found = true
-	if not found:
-		return Rect2i(0, 0, 1, 1)
-	return Rect2i(min_cell, max_cell - min_cell)
+	return grid_bounds(rooms, start_cell)
 
 func _screen_visible(room_id:String, screen:Vector2i) -> bool:
 	if reveal_all:

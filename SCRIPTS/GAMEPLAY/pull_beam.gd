@@ -1,107 +1,125 @@
 ## The beam of the magnetic and pushing guns.
 ##
-## The ray leaves the hero in the direction he holds and walks cell by cell:
-## the first concrete block it meets is the one it works. While the button is
-## held the beam blinks fast through green, white, red and blue, and every
-## MOVING_SECONDS it shoves the block one cell - away from the hero (pushing
-## gun) or towards him (magnetic gun) - if that cell is free. With no block in
-## the line the beam runs to the edge of the room and only the dot at its end
-## pulses.
+## The beam is not a bullet and it does not walk the cells: it is one straight
+## segment from the muzzle of the hero to the point of contact. It goes through
+## a guard as if he were not there (drawn over him, no damage) and it stops at
+## the wall: the near edge of the first solid tile of its row.
+##
+## What it does depends on that tile. A concrete block marked as **special**
+## (the yellow tinted one) is what the gun works: the pushing gun shoves it one
+## cell away from the hero, the magnetic gun pulls it one cell towards him. Any
+## other wall only stops the beam.
+##
+## The colour says which of the two happened: mostly green while the beam sits
+## on a special block, mostly red when it hit something the gun cannot move.
+## The dot at the contact point pulses.
 class_name PullBeam_class
 extends Node2D
 
 const PULL:int = -1
 const PUSH:int = 1
 
-const BLINK_SECONDS:float = 0.06
-const SHIFT_SECONDS:float = 0.18
-const COLOURS:Array[Color] = [
-	Color(0.45, 1.0, 0.55),
-	Color(1.0, 1.0, 1.0),
-	Color(1.0, 0.35, 0.35),
-	Color(0.45, 0.70, 1.0),
-]
+# How long the beam stays on screen after the shot, in seconds.
+const BEAM_SECONDS:float = 0.35
+const BLINK_SECONDS:float = 0.04
 const DOT_RADIUS:float = 2.0
+# Mostly green: the beam found a block it can move.
+const HIT_COLOURS:Array[Color] = [
+	Color(0.35, 1.0, 0.45),
+	Color(0.35, 1.0, 0.45),
+	Color(1.0, 1.0, 1.0),
+	Color(0.30, 0.95, 0.40),
+]
+# Mostly red: the beam hit a wall the gun does nothing to.
+const MISS_COLOURS:Array[Color] = [
+	Color(1.0, 0.28, 0.28),
+	Color(1.0, 0.35, 0.35),
+	Color(1.0, 1.0, 1.0),
+	Color(0.95, 0.20, 0.20),
+]
 
 var weapon:String = Weapons_class.MAGNETIC
-var direction:Vector2i = Vector2i.RIGHT
+var direction:int = 1
 var mode:int = PULL
+# The muzzle point and the point of contact, in room space.
+var origin:Vector2 = Vector2.ZERO
+var hit_point:Vector2 = Vector2.ZERO
+var hit_cell:Vector2i = Vector2i(-1, -1)
+var hit_special:bool = false
+var life:float = 0.0
 var blink_timer:float = 0.0
 var blink_index:int = 0
-var shift_timer:float = 0.0
 var pulse:float = 0.0
-# Where the ray stopped this frame: a block cell, or the last free cell.
-var target_cell:Vector2i = Vector2i(-1, -1)
-var target_block:bool = false
 
 func _ready() -> void:
+	# Over the tiles and over the guards: the beam goes through them.
 	z_as_relative = false
-	# Over the tiles, under the hero and the bullets.
-	z_index = 930
+	z_index = 940
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_aim()
+	if hit_special:
+		_work_block()
 
-func setup(new_weapon:String, new_direction:Vector2i) -> void:
+func setup(new_weapon:String, muzzle:Vector2, way:int) -> void:
 	weapon = new_weapon
-	direction = new_direction
+	origin = muzzle
+	direction = 1 if way >= 0 else -1
 	mode = PULL if weapon == Weapons_class.MAGNETIC else PUSH
 
-func _process(delta:float) -> void:
-	# Paused, or a doorway slide: the ray keeps its place and does nothing.
-	if not is_instance_valid(G.GAME) or not G.GAME.gameplay_active:
+## Walk the row from the muzzle outwards to the first solid tile: that is the
+## wall the beam stops at. Nothing else counts - a guard is not a wall.
+func _aim() -> void:
+	hit_special = false
+	hit_cell = Vector2i(-1, -1)
+	if not is_instance_valid(G.GAME):
+		hit_point = origin
 		return
-	blink_timer += delta
+	var box:float = float(G.Box_W)
+	var row:int = clampi(int(floori(origin.y / box)), 0, G.Rows - 1)
+	# The muzzle sits on the edge of the body, so it may land exactly on the
+	# border between two cells; the half pixel bias makes the beam start in
+	# the cell it is actually shot into.
+	var column:int = int(floori((origin.x + float(direction) * 0.5) / box))
+	hit_point = origin + Vector2(float(direction) * box * float(G.Columns), 0.0)
+	for _step:int in G.Columns:
+		if column < 0 or column >= G.Columns:
+			return
+		if G.GAME.GRID[row][column] >= G.Tile.BRICKS:
+			hit_cell = Vector2i(column, row)
+			# The near edge of that tile: the beam touches the wall, not its
+			# middle.
+			var edge:float = float(column) * box if direction > 0 else float(column + 1) * box
+			hit_point = Vector2(edge, origin.y)
+			hit_special = G.GAME.cell_is_special(hit_cell)
+			return
+		column += direction
+
+# A special block in the beam: the gun shoves it one cell, away from the hero
+# or towards him. The game owns the cells, so it owns the move.
+func _work_block() -> void:
+	if not hit_special or hit_cell.x < 0:
+		return
+	G.GAME.shift_special_block(hit_cell, Vector2i(direction * mode, 0))
+
+func _process(delta:float) -> void:
+	if is_instance_valid(G.GAME) and not G.GAME.gameplay_active:
+		return
+	life += delta
 	pulse += delta
+	blink_timer += delta
 	if blink_timer >= BLINK_SECONDS:
 		blink_timer = 0.0
-		blink_index = (blink_index + 1) % COLOURS.size()
-	_find_target()
-	shift_timer += delta
-	if shift_timer >= SHIFT_SECONDS:
-		shift_timer = 0.0
-		_work_block()
+		blink_index = (blink_index + 1) % HIT_COLOURS.size()
+	if life >= BEAM_SECONDS:
+		queue_free()
+		return
 	queue_redraw()
 
-# The ray: walk the cells of the line until the first block or the room's
-# edge. The hero's own cell never counts, so a block right next to him works.
-func _find_target() -> void:
-	target_cell = Vector2i(-1, -1)
-	target_block = false
-	if not is_instance_valid(G.GAME) or not is_instance_valid(G.Player):
-		return
-	var hero_cell:Vector2i = Vector2i(G.Player.xi, G.Player.yi)
-	if direction == Vector2i.ZERO:
-		return
-	var cell:Vector2i = hero_cell + direction
-	for _step:int in maxi(G.Columns, G.Rows):
-		if cell.x < 0 or cell.y < 0 or cell.x >= G.Columns or cell.y >= G.Rows:
-			return
-		target_cell = cell
-		if G.GAME.GRID[cell.y][cell.x] >= G.Tile.BRICKS:
-			target_block = true
-			return
-		cell += direction
-
-func _work_block() -> void:
-	if not target_block or target_cell.x < 0:
-		return
-	var to_cell:Vector2i = target_cell + direction * mode
-	if G.GAME.move_wall_cell(target_cell, to_cell):
-		target_cell = to_cell
-		G.GAME.music.play_sfx("step_B", 0)
-		_find_target()
-
 func _draw() -> void:
-	if not is_instance_valid(G.Player) or direction == Vector2i.ZERO:
-		return
-	var colour:Color = COLOURS[blink_index]
-	var start:Vector2 = G.Player.position - position
-	var finish:Vector2 = start + Vector2(direction) * 400.0
-	if target_cell.x >= 0:
-		var box:float = float(G.Box_W)
-		var centre:Vector2 = Vector2(target_cell) * box + Vector2(box, box) * 0.5
-		finish = centre - position
-	draw_line(start, finish, colour, 1.0)
-	# The head of the beam pulses; on a block it sits in the middle of it.
-	var dot:float = DOT_RADIUS + (1.0 if fmod(pulse, 0.24) < 0.12 else 0.0)
-	draw_rect(Rect2(finish - Vector2(dot, dot), Vector2(dot, dot) * 2.0), Color(1.0, 1.0, 1.0, 0.9), true)
-	draw_rect(Rect2(finish - Vector2(dot, dot), Vector2(dot, dot) * 2.0), colour, false, 1.0)
+	var palette:Array[Color] = HIT_COLOURS if hit_special else MISS_COLOURS
+	var colour:Color = palette[blink_index]
+	draw_line(origin, hit_point, colour, 1.0)
+	# The head of the beam pulses so the eye finds the contact point at once.
+	var dot:float = DOT_RADIUS + (1.0 if fmod(pulse, 0.22) < 0.11 else 0.0)
+	draw_rect(Rect2(hit_point - Vector2(dot, dot), Vector2(dot, dot) * 2.0), Color(1.0, 1.0, 1.0, 0.9), true)
+	draw_rect(Rect2(hit_point - Vector2(dot, dot), Vector2(dot, dot) * 2.0), colour, false, 1.0)
