@@ -5,21 +5,21 @@
 ## a guard as if he were not there (drawn over him, no damage) and it stops at
 ## the wall: the near edge of the first solid tile of its row.
 ##
-## What it does depends on that tile. A concrete block marked as **special**
-## (the yellow tinted one) is what the gun works: the pushing gun shoves it one
-## cell away from the hero, the magnetic gun pulls it one cell towards him. Any
-## other wall only stops the beam.
+## Two ways to live: a single shot (the node is created, blinks for a moment and
+## frees itself) and the held beam (`persistent`, the hero keeps the trigger
+## down and the game re-aims this node every frame). A block under a held beam
+## is dragged slowly - the game draws the block and hands the beam the edge to
+## touch (see BlockGlide_class and `forced_point`).
 ##
-## The colour says which of the two happened: mostly green while the beam sits
-## on a special block, mostly red when it hit something the gun cannot move.
-## The dot at the contact point pulses.
+## The colour says whether the beam sits on something the gun works: mostly
+## green on a special block, mostly red on a wall it cannot move.
 class_name PullBeam_class
 extends Node2D
 
 const PULL:int = -1
 const PUSH:int = 1
 
-# How long the beam stays on screen after the shot, in seconds.
+# How long a single shot stays on screen, in seconds.
 const BEAM_SECONDS:float = 0.35
 const BLINK_SECONDS:float = 0.04
 const DOT_RADIUS:float = 2.0
@@ -46,10 +46,17 @@ var origin:Vector2 = Vector2.ZERO
 var hit_point:Vector2 = Vector2.ZERO
 var hit_cell:Vector2i = Vector2i(-1, -1)
 var hit_special:bool = false
+
+# Held beams live until the game drops them; single shots time out.
+var persistent:bool = false
 var life:float = 0.0
 var blink_timer:float = 0.0
 var blink_index:int = 0
 var pulse:float = 0.0
+
+# A block on its way: the game pins the contact point to its moving edge.
+var forced_hit:bool = false
+var forced_point:Vector2 = Vector2.ZERO
 
 func _ready() -> void:
 	# Over the tiles and over the guards: the beam goes through them.
@@ -57,17 +64,19 @@ func _ready() -> void:
 	z_index = 940
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_aim()
-	if hit_special:
-		_work_block()
+	queue_redraw()
 
 func setup(new_weapon:String, muzzle:Vector2, way:int) -> void:
 	weapon = new_weapon
 	origin = muzzle
 	direction = 1 if way >= 0 else -1
 	mode = PULL if weapon == Weapons_class.MAGNETIC else PUSH
+	if is_inside_tree():
+		_aim()
+		queue_redraw()
 
-## Walk the row from the muzzle outwards to the first solid tile: that is the
-## wall the beam stops at. Nothing else counts - a guard is not a wall.
+# Walk the row from the muzzle outwards to the first solid tile: that is the
+# wall the beam stops at. Nothing else counts - a guard is not a wall.
 func _aim() -> void:
 	hit_special = false
 	hit_cell = Vector2i(-1, -1)
@@ -94,32 +103,29 @@ func _aim() -> void:
 			return
 		column += direction
 
-# A special block in the beam: the gun shoves it one cell, away from the hero
-# or towards him. The game owns the cells, so it owns the move.
-func _work_block() -> void:
-	if not hit_special or hit_cell.x < 0:
-		return
-	G.GAME.shift_special_block(hit_cell, Vector2i(direction * mode, 0))
-
 func _process(delta:float) -> void:
 	if is_instance_valid(G.GAME) and not G.GAME.gameplay_active:
 		return
-	life += delta
 	pulse += delta
 	blink_timer += delta
 	if blink_timer >= BLINK_SECONDS:
 		blink_timer = 0.0
 		blink_index = (blink_index + 1) % HIT_COLOURS.size()
-	if life >= BEAM_SECONDS:
-		queue_free()
-		return
+	if persistent:
+		_aim()
+	else:
+		life += delta
+		if life >= BEAM_SECONDS:
+			queue_free()
+			return
 	queue_redraw()
 
 func _draw() -> void:
 	var palette:Array[Color] = HIT_COLOURS if hit_special else MISS_COLOURS
 	var colour:Color = palette[blink_index]
-	draw_line(origin, hit_point, colour, 1.0)
+	var end:Vector2 = forced_point if forced_hit else hit_point
+	draw_line(origin, end, colour, 1.0)
 	# The head of the beam pulses so the eye finds the contact point at once.
 	var dot:float = DOT_RADIUS + (1.0 if fmod(pulse, 0.22) < 0.11 else 0.0)
-	draw_rect(Rect2(hit_point - Vector2(dot, dot), Vector2(dot, dot) * 2.0), Color(1.0, 1.0, 1.0, 0.9), true)
-	draw_rect(Rect2(hit_point - Vector2(dot, dot), Vector2(dot, dot) * 2.0), colour, false, 1.0)
+	draw_rect(Rect2(end - Vector2(dot, dot), Vector2(dot, dot) * 2.0), Color(1.0, 1.0, 1.0, 0.9), true)
+	draw_rect(Rect2(end - Vector2(dot, dot), Vector2(dot, dot) * 2.0), colour, false, 1.0)

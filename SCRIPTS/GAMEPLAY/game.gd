@@ -90,6 +90,10 @@ var special_tint:SpecialTint_class = null
 # lands. The list holds the cells of the blocks that are still on their way.
 var falling_blocks:Array = []
 const BLOCK_FALL_SECONDS:float = 0.07
+# The held beam of a ray gun and the block it is dragging right now.
+var beam_node:PullBeam_class = null
+var block_glide:BlockGlide_class = null
+var glide_block_cell:Vector2i = Vector2i(-1, -1)
 var room_size:Vector2i = Vector2i.ZERO
 # Row 0 is the hidden headroom above the visible room (TileMap y = -1).
 var visible_top_row:int = 1
@@ -341,6 +345,7 @@ func _process(delta: float) -> void:
 	if check_hero_bot_collision():
 		return
 	if world_mode:
+		update_block_glide()
 		process_falling_blocks(delta)
 		if update_world_room_state():
 			return
@@ -2269,15 +2274,105 @@ func fire_bullet(weapon:String, muzzle:Vector2, direction:int) -> void:
 	bullet.position = muzzle
 	level_objects.add_child(bullet)
 
-## A beam shot: one straight segment from the muzzle to the point of contact,
-## live for a moment (see PullBeam_class). It goes through a guard, stops at a
-## wall, and moves a special block one cell.
-func fire_beam(weapon:String, muzzle:Vector2, direction:int) -> void:
+## The beam of a ray gun, held: the hero keeps the trigger down and the beam
+## stays on, re-aimed every frame from his muzzle. A special block under it is
+## dragged one cell - slowly, see BlockGlide_class.
+func hold_beam(weapon:String, muzzle:Vector2, direction:int) -> void:
 	if not is_instance_valid(level_objects):
 		return
-	var beam:PullBeam_class = PullBeam_class.new()
-	beam.setup(weapon, muzzle, direction)
-	level_objects.add_child(beam)
+	if not is_instance_valid(beam_node):
+		beam_node = PullBeam_class.new()
+		beam_node.persistent = true
+		level_objects.add_child(beam_node)
+	beam_node.setup(weapon, muzzle, direction)
+	# Nothing is dragged while a block is already on its way.
+	if is_instance_valid(block_glide) or not beam_node.hit_special or beam_node.hit_cell.x < 0:
+		return
+	start_block_glide(beam_node.hit_cell, Vector2i(beam_node.direction * beam_node.mode, 0))
+
+func release_beam() -> void:
+	if is_instance_valid(beam_node):
+		beam_node.queue_free()
+	beam_node = null
+
+## A block is dragged, not teleported: the map cell goes quiet, the travelling
+## picture is the glide node, and the grid keeps the block solid where it
+## started until it lands (so nothing walks into the gap behind it).
+func start_block_glide(cell:Vector2i, step:Vector2i) -> bool:
+	if step == Vector2i.ZERO or is_instance_valid(block_glide):
+		return false
+	var to_cell:Vector2i = cell + step
+	if not block_can_slide(cell, to_cell):
+		return false
+	var tile:int = GRID[cell.y][cell.x]
+	block_glide = BlockGlide_class.new()
+	block_glide.setup(cell, to_cell, tile, cell_is_special(cell))
+	level_objects.add_child(block_glide)
+	glide_block_cell = cell
+	Stage_TILES.erase_cell(cell + room_origin)
+	# The travelling picture carries the tint itself: the still layer drops it
+	# here, or the block would be seen twice.
+	special_cells.erase(cell)
+	refresh_special_tint()
+	music.play_sfx("step_B", 0)
+	return true
+
+func block_can_slide(cell:Vector2i, to_cell:Vector2i) -> bool:
+	if cell.x < 0 or cell.y < 0 or cell.x >= G.Columns or cell.y >= G.Rows:
+		return false
+	if to_cell.x < 0 or to_cell.y < 0 or to_cell.x >= G.Columns or to_cell.y >= G.Rows:
+		return false
+	if GRID[cell.y][cell.x] < G.Tile.BRICKS:
+		return false
+	if GRID[to_cell.y][to_cell.x] >= G.Tile.BRICKS:
+		return false
+	# The hero is a body: a block never lands on him.
+	if is_instance_valid(Player_link) and Player_link.xi == to_cell.x and Player_link.yi == to_cell.y:
+		return false
+	return true
+
+# The block's edge is where the beam ends while it travels, and the landing is
+# done here: the cells, the tint and the gravity all change in one place.
+func update_block_glide() -> void:
+	if not is_instance_valid(block_glide):
+		return
+	if is_instance_valid(beam_node):
+		beam_node.forced_hit = true
+		beam_node.forced_point = block_glide.near_edge(beam_node.direction)
+	if not block_glide.finished:
+		return
+	finish_block_glide()
+
+func finish_block_glide() -> void:
+	var from_cell:Vector2i = glide_block_cell
+	var to_cell:Vector2i = block_glide.to_cell
+	var tile:int = block_glide.tile
+	var was_special:bool = block_glide.special
+	block_glide.queue_free()
+	block_glide = null
+	glide_block_cell = Vector2i(-1, -1)
+	if is_instance_valid(beam_node):
+		beam_node.forced_hit = false
+	# Somebody may have taken the destination while the block was travelling:
+	# the block goes back where it started.
+	if to_cell.x < 0 or to_cell.y < 0 or to_cell.x >= G.Columns or to_cell.y >= G.Rows or GRID[to_cell.y][to_cell.x] >= G.Tile.BRICKS \
+			or (is_instance_valid(Player_link) and Player_link.xi == to_cell.x and Player_link.yi == to_cell.y):
+		Stage_TILES.set_cell(from_cell + room_origin, 0, Vector2i(tile, 0))
+		if was_special:
+			special_cells[from_cell] = true
+			refresh_special_tint()
+		return
+	GRID[from_cell.y][from_cell.x] = G.EMPTY_CELL
+	PATH_GRID[from_cell.y][from_cell.x] = G.EMPTY_CELL
+	GRID[to_cell.y][to_cell.x] = tile
+	PATH_GRID[to_cell.y][to_cell.x] = tile
+	Stage_TILES.set_cell(to_cell + room_origin, 0, Vector2i(tile, 0))
+	if was_special:
+		special_cells.erase(from_cell)
+		special_cells[to_cell] = true
+		refresh_special_tint()
+		# Dragged over a gap, the block now has nothing under it and falls.
+		start_block_fall(to_cell)
 
 func cell_is_special(cell:Vector2i) -> bool:
 	return special_cells.has(cell)
@@ -2473,11 +2568,13 @@ func enter_room(id:String, at:Vector2i, facing:int, instant:bool = false, side:S
 		room_busy = false
 		await leave_world_to_menu()
 		return
+	# Dormant doors get their room from the map first: the landing cell is the
+	# reciprocal doorway, and that doorway has to exist before it is looked up.
+	room_exits = room_data.get("exits", [])
+	resolve_door_targets()
 	at = door_landing_cell(at, side, from_room)
 	world.at = at
 	world_log("enter " + id + " at " + str(at))
-	room_exits = room_data.get("exits", [])
-	resolve_door_targets()
 	room_objects = room_data.get("objects", [])
 	rebuild_world_room(at, facing)
 	if sliding:
@@ -2545,6 +2642,9 @@ func rebuild_world_room(at_cell:Vector2i, facing:int) -> void:
 	var marker:Vector2i = clear_hero_marker(room_data)
 	special_tint = null
 	falling_blocks.clear()
+	beam_node = null
+	block_glide = null
+	glide_block_cell = Vector2i(-1, -1)
 	if is_instance_valid(sparkles):
 		sparkles.clear_sparks()
 	for counter:Hole_delay_counter_class in HOLES_ARR:
@@ -2730,6 +2830,10 @@ func build_world_objects() -> void:
 			continue
 		var entry:Dictionary = object
 		var kind:String = str(entry.get("type", ""))
+		# A gun already in the kit is not lying in the room any more: the room
+		# file still lists it, the game does not.
+		if kind == "weapon" and world != null and world.has_weapon(str(entry.get("weapon", ""))):
+			continue
 		var cell:Vector2i = WorldState_class.cell_from_array(entry.get("cell", []), Vector2i(-1, -1))
 		if cell.x < 0 or cell.y < 0:
 			continue

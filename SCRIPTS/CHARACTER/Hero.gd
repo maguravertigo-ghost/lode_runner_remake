@@ -10,6 +10,15 @@ var shot_ready:bool = true
 # What the hero carries. The disintegrator digs the floor; every other gun
 # changes the frames and what a shot does (see Weapons_class).
 var weapon:String = Weapons_class.DISINTEGRATOR
+# A ray gun is held, not fired again: the trigger starts the beam, keeping it
+# down drags the block, letting go drops the beam and returns to idle.
+var beam_active:bool = false
+var beam_way:int = 0
+var beam_time:float = 0.0
+var beam_cooldown:float = 0.0
+# No short taps: a beam lives at least this long, and the next one waits.
+const BEAM_MIN_SECONDS:float = 0.30
+const BEAM_COOLDOWN_SECONDS:float = 0.30
 
 var after_shot_delay_MAX:int = 14
 var after_shot_delay:int = 0
@@ -51,6 +60,11 @@ func _process(delta: float) -> void:
 		process_death(delta)
 		return
 	if not G.GAME.gameplay_active:
+		return
+	beam_cooldown = maxf(beam_cooldown - delta, 0.0)
+	# The held beam owns the hero: no walking, no second shot, no movement.
+	if beam_active:
+		process_beam(delta)
 		return
 	# A successful shot owns movement until both the animation and alignment
 	# are finished. Held direction/action keys are ignored during this state.
@@ -129,6 +143,11 @@ func _process(delta: float) -> void:
 		G.GAME.finish_level_exit()
 
 func begin_death() -> void:
+	if beam_active:
+		beam_active = false
+		beam_time = 0.0
+		if is_instance_valid(G.GAME):
+			G.GAME.release_beam()
 	x_dir = 0
 	y_dir = 0
 	death_wait = 0.0
@@ -182,7 +201,9 @@ func set_weapon(id:String) -> void:
 func try_start_shot(shoot_dir:int) -> bool:
 	# Every gun but the disintegrator shoots the classic way: the hero turns,
 	# holds the shoot pose, freezes for the shot delay and slides back to the
-	# centre of his cell. Only what leaves the muzzle is different.
+	# centre of his cell. A ray gun keeps that pose while the trigger is held.
+	if Weapons_class.is_ray(weapon):
+		return start_beam(shoot_dir)
 	if weapon != Weapons_class.DISINTEGRATOR:
 		return start_gun_shot(shoot_dir)
 	var ladder_shot:bool = state == STATE_WALK_LADDER or (current_cell == G.Tile.LADDER and state == STATE_IDLE)
@@ -232,22 +253,29 @@ func try_start_shot(shoot_dir:int) -> bool:
 		ANIM.frame = 1
 	return true
 
+## A gun needs a body braced on something: the floor or a ladder. Hanging on a
+## tube there is nowhere to plant the shot, so a gun stays silent there.
+func gun_shot_supported() -> bool:
+	if state == STATE_WALK_TUBE or current_cell == G.Tile.TUBE:
+		return false
+	return state == STATE_IDLE or state == STATE_WALK_FLOOR or state == STATE_WALK_LADDER
+
+# The muzzle: the edge of the body, the centre plus half a body in the facing
+# direction, on the centre line.
+func muzzle_point(shoot_dir:int) -> Vector2:
+	return position + Vector2(8.0 * float(shoot_dir), 0.0)
+
 ## A gun shot: the same stand-still shot as the floor dig, with the shoot pose
-## of the gun set. The muzzle sits on the edge of the body - the centre plus
-## half a body in the facing direction, on the centre line - so the bullet and
-## the beam both start where the sprite ends.
+## of the gun set. A bullet leaves the muzzle and flies; a ray gun starts the
+## held beam instead (see start_beam).
 func start_gun_shot(shoot_dir:int) -> bool:
-	if state != STATE_IDLE and state != STATE_WALK_FLOOR and state != STATE_WALK_LADDER and state != STATE_WALK_TUBE:
+	if not gun_shot_supported():
 		return false
 	if not is_instance_valid(G.GAME) or not G.GAME.world_mode:
 		return false
 	face_dir = shoot_dir
 	Body.scale.x = -face_dir
-	var muzzle:Vector2 = position + Vector2(8.0 * float(shoot_dir), 0.0)
-	if Weapons_class.is_ray(weapon):
-		G.GAME.fire_beam(weapon, muzzle, shoot_dir)
-	else:
-		G.GAME.fire_bullet(weapon, muzzle, shoot_dir)
+	G.GAME.fire_bullet(weapon, muzzle_point(shoot_dir), shoot_dir)
 	G.GAME.music.play_sfx("floor_shoot", 2)
 	shot_cell = Vector2i(-1, -1)
 	TEMP_STATE = state
@@ -257,6 +285,56 @@ func start_gun_shot(shoot_dir:int) -> bool:
 	after_shot_delay = after_shot_delay_MAX
 	enter_state(STATE_SHOOT)
 	return true
+
+## Hold the beam: one press, no repeats while the trigger stays down. The hero
+## freezes in the shoot pose (the drag pose) and the game keeps the beam aimed
+## from his muzzle; releasing drops it after BEAM_MIN_SECONDS.
+func start_beam(shoot_dir:int) -> bool:
+	if beam_active or beam_cooldown > 0.0:
+		return false
+	if not gun_shot_supported():
+		return false
+	if not is_instance_valid(G.GAME) or not G.GAME.world_mode:
+		return false
+	face_dir = shoot_dir
+	Body.scale.x = -face_dir
+	beam_active = true
+	beam_way = shoot_dir
+	beam_time = 0.0
+	shot_cell = Vector2i(-1, -1)
+	TEMP_STATE = state
+	x_dir = 0
+	y_dir = 0
+	shot_ready = false
+	after_shot_delay = after_shot_delay_MAX
+	enter_state(STATE_SHOOT)
+	G.GAME.music.play_sfx("floor_shoot", 2)
+	G.GAME.hold_beam(weapon, muzzle_point(shoot_dir), shoot_dir)
+	return true
+
+func process_beam(delta:float) -> void:
+	beam_time += delta
+	# The shoot pose plays out and freezes on its last frame: the hero holds
+	# the drag, he does not shoot again.
+	ANIM.process(delta)
+	if after_shot_delay > 0:
+		after_shot_delay -= 1
+	G.GAME.hold_beam(weapon, muzzle_point(beam_way), beam_way)
+	var held:bool = (G.FLAGS.ACTION_LEFT + G.FLAGS.ACTION_RIGHT) == beam_way
+	if held or beam_time < BEAM_MIN_SECONDS:
+		return
+	end_beam()
+
+func end_beam() -> void:
+	beam_active = false
+	beam_time = 0.0
+	beam_cooldown = BEAM_COOLDOWN_SECONDS
+	shot_ready = false
+	shot_delay = after_shot_delay_MAX
+	after_shot_delay = 0
+	if is_instance_valid(G.GAME):
+		G.GAME.release_beam()
+	enter_state(STATE_IDLE)
 
 func process_shot(delta:float) -> void:
 	ANIM.process(delta)
