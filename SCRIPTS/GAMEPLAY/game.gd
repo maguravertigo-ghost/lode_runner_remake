@@ -2005,6 +2005,9 @@ func open_world_pause() -> void:
 func show_item_window(weapon_id:String) -> void:
 	if not is_instance_valid(item_window):
 		return
+	# Death, a doorway or the end of the stage wins: no window over them.
+	if flow_busy or level_completed or not world_mode:
+		return
 	gameplay_active = false
 	item_window.open_item(weapon_id)
 
@@ -2920,6 +2923,9 @@ func build_world_objects() -> void:
 			level_objects.add_child(pedestal)
 			world_markers.append(pedestal)
 			room_weapon_items.append({"cell": cell, "weapon": pedestal.weapon, "node": pedestal})
+			# The window waits for the altar to go out, as if the light was
+			# what carried the gun to the hero.
+			pedestal.faded.connect(show_item_window.bind(pedestal.weapon))
 			continue
 		var marker:WorldMarker_class = WorldMarker_class.new()
 		marker.kind = kind
@@ -3012,6 +3018,12 @@ func can_fire_weapon(weapon:String) -> bool:
 		return freeze_charges > 0
 	return true
 
+## The trigger was pulled on a gun that cannot shoot: say why, so it does not
+## read as a broken button.
+func refuse_weapon_shot(weapon:String) -> void:
+	if weapon == Weapons_class.FREEZE and is_instance_valid(world_hud):
+		world_hud.flash_message("FREEZE RECHARGING")
+
 func spend_weapon_shot(weapon:String) -> void:
 	if weapon != Weapons_class.FREEZE:
 		return
@@ -3086,7 +3098,6 @@ func update_world_room_state() -> bool:
 			music.play_sfx("get_gold", 0)
 			update_world_hud()
 			world_log("weapon " + weapon_id)
-			show_item_window(weapon_id)
 			return true
 		# Save point under the feet: the window freezes the room.
 		if not save_lock and transition_lock <= 0.0 and save_cell == cell:

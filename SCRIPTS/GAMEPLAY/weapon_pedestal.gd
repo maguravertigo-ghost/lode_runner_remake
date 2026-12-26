@@ -9,6 +9,10 @@
 class_name WeaponPedestal_class
 extends Node2D
 
+# The show has faded away completely: the pickup window opens on this, so the
+# altar is gone before anything covers the room.
+signal faded
+
 const GLOW_RADIUS:float = 18.0
 const COLUMN_WIDTH:float = 12.0
 const COLUMN_MIN_HEIGHT:float = 24.0
@@ -37,6 +41,7 @@ func _process(delta:float) -> void:
 		fade = maxf(fade - delta / FADE_SECONDS, 0.0)
 		if fade <= 0.0:
 			queue_free()
+			faded.emit()
 			return
 	queue_redraw()
 

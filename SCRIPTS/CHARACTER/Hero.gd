@@ -274,7 +274,8 @@ func start_gun_shot(shoot_dir:int) -> bool:
 	if not is_instance_valid(G.GAME) or not G.GAME.world_mode:
 		return false
 	if not G.GAME.can_fire_weapon(weapon):
-		# A gun out of charges does not even flinch.
+		# A gun out of charges does not even flinch, it only says why.
+		G.GAME.refuse_weapon_shot(weapon)
 		return false
 	face_dir = shoot_dir
 	Body.scale.x = -face_dir
