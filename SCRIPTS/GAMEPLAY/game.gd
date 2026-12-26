@@ -2898,20 +2898,21 @@ func update_world_room_state() -> bool:
 		if cell == door_entry_cell:
 			continue
 		var door_cell:Vector2i = WorldState_class.cell_from_array(doorway.get("cell", []), Vector2i(-1, -1))
-		if door_cell != cell:
-			continue
+		# The hero may stand one cell past the doorway when it is a ladder that
+		# runs on into the frame, so the cell alone never decides - only the
+		# centre and the held direction do. The console line is what helps the
+		# author when a door stays silent.
+		var at_door_column:bool = cell.x == door_cell.x and absi(cell.y - door_cell.y) <= 1
 		var target:String = str(doorway.get("to", ""))
-		# A door without a room behind it never fires; say so in the console so
-		# the author sees why the hero walks against an invisible wall.
 		if target == "":
-			if door_probe_cell != cell:
+			if at_door_column and door_probe_cell != cell:
 				door_probe_cell = cell
-				world_log("door " + str(doorway.get("side", "")) + " at " + str(cell) + " has no room behind it - build the neighbour and save both")
+				world_log("door " + str(doorway.get("side", "")) + " at " + str(door_cell) + " has no room behind it - build the neighbour and save both")
 			continue
 		if not hero_center_past_door(doorway, cell):
-			if door_probe_cell != cell:
+			if at_door_column and door_probe_cell != cell:
 				door_probe_cell = cell
-				world_log("door " + str(doorway.get("side", "")) + " at " + str(cell) + " -> " + target + " waiting: centre=" + str(Player_link.position) + " down=" + str(G.FLAGS.DOWN) + " up=" + str(G.FLAGS.UP) + " x_off=" + str(Player_link.x_offset) + " y_off=" + str(Player_link.y_offset))
+				world_log("door " + str(doorway.get("side", "")) + " at " + str(door_cell) + " -> " + target + " waiting: centre=" + str(Player_link.position) + " down=" + str(G.FLAGS.DOWN) + " up=" + str(G.FLAGS.UP) + " left=" + str(G.FLAGS.LEFT) + " right=" + str(G.FLAGS.RIGHT) + " x_off=" + str(Player_link.x_offset) + " y_off=" + str(Player_link.y_offset))
 			continue
 		door_probe_cell = Vector2i(-999, -999)
 		var at:Vector2i = WorldState_class.cell_from_array(doorway.get("at", []), Vector2i(-1, -1))
