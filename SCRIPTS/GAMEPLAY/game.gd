@@ -2104,6 +2104,10 @@ func start_world_sandbox(start_room:String) -> void:
 	world.no_save = true
 	world.total_gold = level_library.world_total_gold(world_name)
 	world.begin_new(world_name, start_room, level_library.hero_cell_of(start_data))
+	# A room under test opens with the whole kit: the guns are meant to be
+	# tried here, and nothing is written to disk anyway.
+	for gun:String in Weapons_class.PICKABLE:
+		world.add_weapon(gun)
 	world.total_screens = level_library.world_total_screens(world_name)
 	world_map_rooms = level_library.world_map_rooms(world_name)
 	park_rooms_without_map_cell()
