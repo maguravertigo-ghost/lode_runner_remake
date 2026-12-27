@@ -274,9 +274,19 @@ func start_gun_shot(shoot_dir:int) -> bool:
 	if not is_instance_valid(G.GAME) or not G.GAME.world_mode:
 		return false
 	if not G.GAME.can_fire_weapon(weapon):
-		# A gun out of charges does not even flinch, it only says why.
-		G.GAME.refuse_weapon_shot(weapon)
-		return false
+		# Out of charges: the hero still goes through the shooting pose, the
+		# same way he does for a beam - only nothing comes out of the gun and
+		# nothing is written on the screen.
+		face_dir = shoot_dir
+		Body.scale.x = -face_dir
+		shot_cell = Vector2i(-1, -1)
+		TEMP_STATE = state
+		x_dir = 0
+		y_dir = 0
+		shot_ready = false
+		after_shot_delay = after_shot_delay_MAX
+		enter_state(STATE_SHOOT)
+		return true
 	face_dir = shoot_dir
 	Body.scale.x = -face_dir
 	G.GAME.fire_bullet(weapon, muzzle_point(shoot_dir), shoot_dir)

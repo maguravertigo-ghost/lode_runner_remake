@@ -549,11 +549,24 @@ func update_ice(delta:float) -> void:
 func thaw() -> void:
 	if ice_seconds <= 0.0:
 		return
+	reset_ice()
+
+## Back to solid, whatever the blink was doing. Death, a trap and a respawn
+## all go through this: a guard never comes back as an invisible ghost.
+func reset_ice() -> void:
 	ice_seconds = 0.0
+	ice_phase = 0.0
+	ice_index = 0
 	if Body != null:
-		Body.modulate = Color(1.0, 1.0, 1.0)
-	if ANIM.anim_speed == 0:
+		Body.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	if ANIM != null and ANIM.anim_speed == 0:
 		ANIM.resume()
+
+# Any state that takes the guard off the board ends the ghost with it.
+func enter_state(new_state: int) -> void:
+	if new_state == STATE_DIE or new_state == STATE_RESPAWN or new_state == STATE_TRAPPED:
+		reset_ice()
+	super.enter_state(new_state)
 
 func _process(delta: float) -> void:
 	if not G.GAME.gameplay_active:
@@ -985,6 +998,9 @@ func ensure_supported(delta:float) -> void:
 		enter_state(STATE_FALLING)
 
 func process_respawn(delta:float) -> void:
+	# The guard comes back visible, always.
+	if ice_seconds > 0.0 or Body != null and Body.modulate.a < 1.0:
+		reset_ice()
 	respawn_timer += delta
 	var interval:float = maxf(respawn_frame_seconds, 0.001)
 	while respawn_timer >= interval:

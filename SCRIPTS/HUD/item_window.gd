@@ -35,6 +35,10 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	# Above the level tiles and above the world HUD: the window is the only
+	# thing on the screen while it is up.
+	z_index = 4096
+	z_as_relative = false
 	title_label = _make_label("ItemTitle", LINE_H * 2.0)
 	item_label = _make_label("ItemName", LINE_H * 3.0)
 	body_label = _make_label("ItemBody", LINE_H * 5.0)
@@ -88,17 +92,19 @@ func _input(event:InputEvent) -> void:
 func _layout(panel:Rect2) -> void:
 	_place(title_label, panel, 8.0)
 	_place(item_label, panel, 24.0)
-	body_label.position = panel.position + Vector2(LETTER, 40.0)
-	body_label.size = Vector2(panel.size.x - LETTER * 2.0, panel.size.y - 62.0)
-	ok_label.position = Vector2(panel.position.x, panel.end.y - 24.0)
-	ok_label.size = Vector2(panel.size.x, LINE_H)
+	body_label.position = (panel.position + Vector2(LETTER, 40.0)).round()
+	body_label.size = Vector2(panel.size.x - LETTER * 2.0, panel.size.y - 62.0).round()
+	ok_label.position = Vector2(panel.position.x, panel.end.y - 24.0).round()
+	ok_label.size = Vector2(panel.size.x, LINE_H).round()
 
 func _place(label:PixelFont, panel:Rect2, top:float) -> void:
-	label.position = panel.position + Vector2(LETTER, top)
-	label.size = Vector2(panel.size.x - LETTER * 2.0, LINE_H)
+	label.position = (panel.position + Vector2(LETTER, top)).round()
+	label.size = Vector2(panel.size.x - LETTER * 2.0, LINE_H).round()
 
 func _panel_rect() -> Rect2:
-	return Rect2((size.x - PANEL_WIDTH) * 0.5, (size.y - PANEL_HEIGHT) * 0.5, PANEL_WIDTH, PANEL_HEIGHT)
+	# Whole pixels only: the pixel font and the one pixel border both go soft
+	# on a half pixel.
+	return Rect2(Vector2(roundf((size.x - PANEL_WIDTH) * 0.5), roundf((size.y - PANEL_HEIGHT) * 0.5)), Vector2(PANEL_WIDTH, PANEL_HEIGHT))
 
 func _draw() -> void:
 	if not is_open:

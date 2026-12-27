@@ -2350,11 +2350,34 @@ func start_block_glide(cell:Vector2i, step:Vector2i) -> bool:
 	# here, or the block would be seen twice.
 	special_cells.erase(cell)
 	refresh_special_tint()
+	# The block is already inside the next cell, even if only partly: that cell
+	# is solid from now on, so neither the hero nor a bot walks into it.
+	GRID[to_cell.y][to_cell.x] = tile
+	PATH_GRID[to_cell.y][to_cell.x] = tile
+	# A falling block can not be grabbed again on the way down: two falls for
+	# one block were how a second copy appeared.
+	drop_pending_fall(cell)
 	music.play_sfx("step_B", 0)
 	return true
 
+func cell_is_falling(cell:Vector2i) -> bool:
+	for entry:Variant in falling_blocks:
+		if (entry as Dictionary).get("cell", Vector2i(-1, -1)) == cell:
+			return true
+	return false
+
+## A block that is on its way somewhere is not falling any more.
+func drop_pending_fall(cell:Vector2i) -> void:
+	for index:int in range(falling_blocks.size() - 1, -1, -1):
+		if (falling_blocks[index] as Dictionary).get("cell", Vector2i(-1, -1)) == cell:
+			falling_blocks.remove_at(index)
+
 func block_can_slide(cell:Vector2i, to_cell:Vector2i) -> bool:
 	if cell.x < 0 or cell.y < 0 or cell.x >= G.Columns or cell.y >= G.Rows:
+		return false
+	# A block mid-fall belongs to gravity, not to the beam: grabbing it there
+	# left a copy behind at the cell it fell from.
+	if cell_is_falling(cell):
 		return false
 	if to_cell.x < 0 or to_cell.y < 0 or to_cell.x >= G.Columns or to_cell.y >= G.Rows:
 		return false
@@ -2372,32 +2395,13 @@ func block_can_slide(cell:Vector2i, to_cell:Vector2i) -> bool:
 func update_block_glide() -> void:
 	if not is_instance_valid(block_glide):
 		return
-	# The block moves only under the beam: no beam, no travel.
-	var dragging:bool = is_instance_valid(beam_node)
-	block_glide.dragging = dragging
-	if dragging:
+	# The beam stays glued to the travelling edge, but the block needs no
+	# beam to finish its cell: it never slides back.
+	if is_instance_valid(beam_node):
 		beam_node.forced_hit = true
 		beam_node.forced_point = block_glide.near_edge(beam_node.direction)
-	if block_glide.cancelled:
-		cancel_block_glide()
-		return
 	if block_glide.finished:
 		finish_block_glide()
-
-# Let go too early: the block returns to the cell it started from, untouched.
-func cancel_block_glide() -> void:
-	if not is_instance_valid(block_glide):
-		return
-	var from_cell:Vector2i = glide_block_cell
-	var tile:int = block_glide.tile
-	var was_special:bool = block_glide.special
-	block_glide.queue_free()
-	block_glide = null
-	glide_block_cell = Vector2i(-1, -1)
-	Stage_TILES.set_cell(from_cell + room_origin, 0, Vector2i(tile, 0))
-	if was_special:
-		special_cells[from_cell] = true
-		refresh_special_tint()
 
 func finish_block_glide() -> void:
 	var from_cell:Vector2i = glide_block_cell
@@ -2411,8 +2415,14 @@ func finish_block_glide() -> void:
 		beam_node.forced_hit = false
 	# Somebody may have taken the destination while the block was travelling:
 	# the block goes back where it started.
-	if to_cell.x < 0 or to_cell.y < 0 or to_cell.x >= G.Columns or to_cell.y >= G.Rows or GRID[to_cell.y][to_cell.x] >= G.Tile.BRICKS \
+	if to_cell.x < 0 or to_cell.y < 0 or to_cell.x >= G.Columns or to_cell.y >= G.Rows \
 			or (is_instance_valid(Player_link) and Player_link.xi == to_cell.x and Player_link.yi == to_cell.y):
+		# The block never leaves the room and never lands on the hero: it stays
+		# where it started, and the cell it was crossing becomes empty again.
+		if to_cell.x >= 0 and to_cell.y >= 0 and to_cell.x < G.Columns and to_cell.y < G.Rows:
+			if GRID[to_cell.y][to_cell.x] == tile:
+				GRID[to_cell.y][to_cell.x] = G.EMPTY_CELL
+				PATH_GRID[to_cell.y][to_cell.x] = G.EMPTY_CELL
 		Stage_TILES.set_cell(from_cell + room_origin, 0, Vector2i(tile, 0))
 		if was_special:
 			special_cells[from_cell] = true
@@ -3017,12 +3027,6 @@ func can_fire_weapon(weapon:String) -> bool:
 	if weapon == Weapons_class.FREEZE:
 		return freeze_charges > 0
 	return true
-
-## The trigger was pulled on a gun that cannot shoot: say why, so it does not
-## read as a broken button.
-func refuse_weapon_shot(weapon:String) -> void:
-	if weapon == Weapons_class.FREEZE and is_instance_valid(world_hud):
-		world_hud.flash_message("FREEZE RECHARGING")
 
 func spend_weapon_shot(weapon:String) -> void:
 	if weapon != Weapons_class.FREEZE:
