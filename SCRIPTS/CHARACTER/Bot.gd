@@ -571,11 +571,14 @@ func enter_state(new_state: int) -> void:
 func _process(delta: float) -> void:
 	if not G.GAME.gameplay_active:
 		return
-	# Frozen: nothing moves, not even the pose. Only the alpha blinks.
+	# Frozen: nothing moves, not even the pose. Only the alpha blinks, and
+	# when the time is up the guard is solid again - the timer runs out here,
+	# so the reset is called here too (thaw() would have nothing left to do).
 	if ice_seconds > 0.0:
 		ice_seconds -= delta
 		if ice_seconds <= 0.0:
-			thaw()
+			ice_seconds = 0.0
+			reset_ice()
 		else:
 			update_ice(delta)
 			return
