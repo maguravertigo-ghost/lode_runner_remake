@@ -2413,8 +2413,8 @@ func finish_block_glide() -> void:
 	glide_block_cell = Vector2i(-1, -1)
 	if is_instance_valid(beam_node):
 		beam_node.forced_hit = false
-	# Somebody may have taken the destination while the block was travelling:
-	# the block goes back where it started.
+	# The block never leaves the room and never lands on the hero: a landing
+	# that has to be called off puts it back where it started.
 	if to_cell.x < 0 or to_cell.y < 0 or to_cell.x >= G.Columns or to_cell.y >= G.Rows \
 			or (is_instance_valid(Player_link) and Player_link.xi == to_cell.x and Player_link.yi == to_cell.y):
 		# The block never leaves the room and never lands on the hero: it stays
